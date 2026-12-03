@@ -22,7 +22,9 @@ WORKFLOW = UUID("aaaaaaaa-bbbb-cccc-dddd-eeeeeeeeeeee")
 _REF_RE = re.compile(r"ref\(\s*'([^']+)'\s*\)")
 
 
-def _build(version: str, timezone: str) -> duckdb.DuckDBPyConnection:
+def _build(
+    version: str, timezone: str, *, fixture_root: Path | None = None
+) -> duckdb.DuckDBPyConnection:
     generated = generate_vantara_transformation(
         GenerateTransformationInput(
             workflow_id=WORKFLOW,
@@ -30,7 +32,7 @@ def _build(version: str, timezone: str) -> duckdb.DuckDBPyConnection:
             fixture_version=version,  # type: ignore[arg-type]
         )
     )
-    root = Path("synthetic/vantara/fixtures/tiny") / version / "csv"
+    root = (fixture_root or Path("synthetic/vantara/fixtures/tiny")) / version / "csv"
     conn = duckdb.connect()
     conn.execute("SET TimeZone = ?", [timezone])
     conn.execute('CREATE SCHEMA "AIDE_DEV"')

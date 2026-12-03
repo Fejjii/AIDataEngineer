@@ -260,6 +260,50 @@ def evaluate_interview_quality(
         passed_when=lambda value: value == 0,
         detail=lambda value: f"deleted_survivors={value}",
     )
+    money_columns = (
+        (staged_lines, "amount"),
+        (invoices, "total_amount"),
+        (staged_payments, "amount"),
+        (staged_refunds, "amount"),
+        (lines, "amount"),
+        (_relation(schema, "fct_payment", quoted=quoted_identifiers), "amount"),
+    )
+    _check_scalar(
+        execute,
+        checks,
+        check_id="money_amounts_not_null",
+        sql="SELECT "
+        + " + ".join(
+            f"(SELECT COUNT(*) FROM {relation} WHERE {column} IS NULL)"
+            for relation, column in money_columns
+        ),
+        passed_when=lambda value: value == 0,
+        detail=lambda value: f"null_amount_rows={value}",
+    )
+    _check_scalar(
+        execute,
+        checks,
+        check_id="money_amounts_non_negative",
+        sql="SELECT "
+        + " + ".join(
+            f"(SELECT COUNT(*) FROM {relation} WHERE {column} < 0)"
+            for relation, column in money_columns
+        ),
+        passed_when=lambda value: value == 0,
+        detail=lambda value: f"negative_amount_rows={value}",
+    )
+    _check_scalar(
+        execute,
+        checks,
+        check_id="refunds_within_payment",
+        sql=(
+            f"SELECT COUNT(*) FROM {staged_refunds} refunds "
+            f"INNER JOIN {staged_payments} payments ON refunds.payment_id = payments.payment_id "
+            "WHERE refunds.amount > payments.amount"
+        ),
+        passed_when=lambda value: value == 0,
+        detail=lambda value: f"refunds_over_payment={value}",
+    )
     passed = all(item.passed for item in checks) and not missing
     return ValidationReport(
         passed=passed,
