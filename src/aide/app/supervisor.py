@@ -66,7 +66,7 @@ from aide.capabilities.io import (
 )
 from aide.capabilities.registry import CapabilityRegistry
 from aide.connectors.base.registry import ConnectorRegistry
-from aide.connectors.snowflake.manifest import tiny_manifest_digest
+from aide.connectors.snowflake.manifest import PINNED_TINY_MANIFEST_SHA256
 from aide.discovery.catalog import MetadataCatalog
 from aide.domain.artifacts import ArtifactProvenance, ExecutionMode
 from aide.domain.enums import TargetEnv
@@ -1039,7 +1039,7 @@ class InterviewSupervisor:
         if capability_id == "load_manifest_sources":
             return LoadManifestSourcesInput(
                 fixture_version=result.fixture_version,
-                manifest_sha256=tiny_manifest_digest(),
+                manifest_sha256=PINNED_TINY_MANIFEST_SHA256,
                 selected_addresses=vantara_selected_addresses(),
             ).model_dump(mode="json")
         if capability_id == "execute_transformation":
