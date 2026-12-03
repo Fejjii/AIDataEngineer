@@ -132,6 +132,34 @@ def evaluate_interview_quality(
                 check_id="invoice_line_sum_matches_mart", passed=False, detail=str(exc)
             )
         )
+    _check_scalar(
+        execute,
+        checks,
+        check_id="fct_invoice_line_grain_unique",
+        sql=f"SELECT COUNT(*) - COUNT(DISTINCT invoice_line_id) FROM {lines}",
+        passed_when=lambda value: value == 0,
+        detail=lambda value: f"duplicate_rows={value}",
+    )
+    source_lines = _relation(schema, "stg_billing__invoice_lines", quoted=quoted_identifiers)
+    source_invoices = _relation(schema, "stg_billing__invoices", quoted=quoted_identifiers)
+    # Expected side uses a semi-join, never an inner join, so duplicated invoice
+    # headers cannot multiply it the same way they multiply fct_invoice_line.
+    _check_scalar(
+        execute,
+        checks,
+        check_id="invoice_line_total_matches_source_lines",
+        sql=(
+            "SELECT CASE WHEN abs("
+            f"(SELECT coalesce(sum(invoiced_amount), 0) FROM {mart}) - "
+            "(SELECT coalesce(sum(cast(source_lines.amount AS decimal(18, 2))), 0) "
+            f"FROM {source_lines} source_lines WHERE EXISTS ("
+            f"SELECT 1 FROM {source_invoices} source_invoices "
+            "WHERE source_invoices.invoice_id = source_lines.invoice_id))"
+            ") > 0.01 THEN 1 ELSE 0 END"
+        ),
+        passed_when=lambda value: value == 0,
+        detail=lambda value: "matches" if value == 0 else "mart_differs_from_source_lines",
+    )
     try:
         payments = _relation(schema, "fct_payment", quoted=quoted_identifiers)
         recon_pay = execute(
