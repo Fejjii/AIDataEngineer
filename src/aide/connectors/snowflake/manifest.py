@@ -12,6 +12,11 @@ from typing import Any
 from uuid import UUID
 
 from synthetic.vantara.config import PACKAGE_ROOT
+from synthetic.vantara.integrity import (
+    PINNED_TINY_MANIFEST_SHA256,
+    FixtureIntegrityError,
+    verify_pinned_csv,
+)
 
 from aide.capabilities.io import LoadedSourceTable
 from aide.connectors.snowflake.namespace import (
@@ -35,6 +40,11 @@ def verify_pinned_manifest(expected_sha256: str) -> str:
     if digest != expected_sha256.lower():
         raise ValueError("pinned Vantara tiny manifest digest does not match")
     return digest
+
+
+def verify_fixture_csv(path: Path, version: str) -> None:
+    """Check one tiny-fixture CSV against the pinned manifest's per-file SHA-256."""
+    verify_pinned_csv(path, version, manifest_path=TINY_MANIFEST_PATH)
 
 
 def csv_path_for(address: tuple[str, str, str], version: str) -> Path:
@@ -94,6 +104,7 @@ def load_csvs_into_dev(
         csv_file = csv_path_for(source, version)
         if not csv_file.is_file():
             raise FileNotFoundError(f"pinned fixture CSV missing: {csv_file}")
+        verify_fixture_csv(csv_file, version)
         header = csv_file.read_text(encoding="utf-8").splitlines()[0]
         columns = tuple(part.strip() for part in header.split(","))
         if flattened:
@@ -124,6 +135,16 @@ def load_csvs_into_dev(
             )
         )
     return tuple(loaded)
+
+
+__all__ = [
+    "PINNED_TINY_MANIFEST_SHA256",
+    "FixtureIntegrityError",
+    "load_csvs_into_dev",
+    "tiny_manifest_digest",
+    "verify_fixture_csv",
+    "verify_pinned_manifest",
+]
 
 
 def reject_raw_sql(sql: str) -> None:

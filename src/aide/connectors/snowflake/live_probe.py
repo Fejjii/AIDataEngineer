@@ -36,9 +36,9 @@ from aide.connectors.snowflake.config import (
 )
 from aide.connectors.snowflake.errors import SnowflakeMappedError, sanitize_error_message
 from aide.connectors.snowflake.manifest import (
+    PINNED_TINY_MANIFEST_SHA256,
     csv_path_for,
     schema_sha256,
-    tiny_manifest_digest,
     workflow_source_address,
 )
 from aide.connectors.snowflake.namespace import DEV_DATABASE, workflow_short_id
@@ -431,7 +431,7 @@ async def run_live_interview_smoke() -> LiveProbeReport:
                 )
             dev_write_blocked = True
 
-            digest = tiny_manifest_digest()
+            digest = PINNED_TINY_MANIFEST_SHA256
             loaded = await dev.load_manifest_sources(
                 LoadManifestSourcesInput(
                     fixture_version="v2",
