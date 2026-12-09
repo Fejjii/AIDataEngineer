@@ -13,7 +13,7 @@ from fastapi import Cookie, FastAPI, Header, HTTPException, Request, Response
 from fastapi.responses import StreamingResponse
 from pydantic import BaseModel, ConfigDict, Field
 
-from aide.api.console_ports import ConsolePort, ConsoleSession
+from aide.api.console_ports import ConsolePort, ConsoleSession, Text2SqlPort
 from aide.api.console_routes import register_operator_console
 from aide.api.demo_http import parse_demo_token, resolve_http_demo
 from aide.app.benchmarking.errors import DemoBusyError
@@ -200,6 +200,7 @@ def create_app(
     legacy_anonymous_routes: bool = False,
     console: ConsolePort | None = None,
     secure_session_cookie: bool = False,
+    text2sql: Text2SqlPort | None = None,
 ) -> FastAPI:
     bus = events or service.events
     required_demo_token: str | None = None
@@ -223,6 +224,7 @@ def create_app(
             sessions=sessions,
             console=console,
             secure_cookie=secure_session_cookie,
+            text2sql=text2sql,
         )
 
     @app.get("/healthz")

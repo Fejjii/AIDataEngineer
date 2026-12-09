@@ -1,0 +1,83 @@
+{% extends "base.html" %}
+{% import "_macros.html" as ui %}
+{% set active_nav = "ask" %}
+{% block title %}Ask a question — Data Pilot AI{% endblock %}
+{% block header_actions %}
+  <form class="inline" method="post" action="/console/logout">
+    <input type="hidden" name="csrf_token" value="{{ csrf_token }}">
+    <button class="button-ghost" type="submit">Sign out</button>
+  </form>
+{% endblock %}
+{% block body %}
+  <div class="page-header">
+    <div>
+      <div class="kicker">Text to SQL · read-only</div>
+      <h1>Ask a question in plain English</h1>
+      <p class="lede">The question becomes one SELECT. It is classified, checked against the read-only allow-list and EXPLAINed. It is never executed and nothing is written.</p>
+    </div>
+  </div>
+
+  <div class="stack">
+    <p class="notice correctness" data-llm-mode="recorded_replay"><strong>No live model.</strong> {{ llm_label }}</p>
+
+    <section class="panel">
+      <div class="panel-body">
+        <form method="post" action="/console/ask">
+          <input type="hidden" name="csrf_token" value="{{ csrf_token }}">
+          <div class="field">
+            <label for="question">Question</label>
+            <input id="question" type="text" name="question" value="{{ question }}" maxlength="{{ max_chars }}" required autofocus>
+          </div>
+          <button class="button" type="submit">Generate and validate SQL</button>
+        </form>
+        {% if error %}<p class="notice error" role="alert" style="margin-top: 12px;">{{ error }}</p>{% endif %}
+      </div>
+    </section>
+
+    {% if result %}
+      <section class="panel" data-accepted="{{ 'true' if result.accepted else 'false' }}">
+        <div class="panel-head">
+          <div>
+            <div class="kicker">Result</div>
+            <h2>{% if result.accepted %}Valid read-only SELECT{% else %}SQL refused{% endif %}</h2>
+            <p class="lede">Question: {{ result.question }}</p>
+          </div>
+          <div class="head-badges">
+            {{ ui.badge("pass" if result.accepted else "fail", label="accepted" if result.accepted else "refused") }}
+            <span class="badge badge-neutral">recorded replay</span>
+          </div>
+        </div>
+        <div class="panel-body">
+          {{ ui.sql_block("Generated SQL (" ~ result.dialect ~ ")", result.sql, tag="not executed") }}
+          {% if result.explanation %}<p class="muted small" style="margin-top: 8px;">{{ result.explanation }}</p>{% endif %}
+          {% if result.refusal_reason %}<p class="notice error" style="margin-top: 12px;">{{ result.refusal_reason }}</p>{% endif %}
+        </div>
+        <div class="panel-body">
+          <dl class="kv">
+            <dt>Classification</dt>
+            <dd data-read-only="{{ 'true' if result.classification.is_read_only else 'false' }}">
+              {{ ui.badge("pass" if result.classification.is_read_only else "fail", label="read-only" if result.classification.is_read_only else "not read-only") }}
+              {{ result.classification.statement_types | join(", ") or "unparsed" }}
+              {% if result.classification.unsafe_constructs %}· unsafe: {{ result.classification.unsafe_constructs | join(", ") }}{% endif %}
+            </dd>
+            <dt>Tables read</dt>
+            <dd class="mono">{{ result.classification.objects_read | join(", ") or "none" }}</dd>
+            <dt>Scope</dt>
+            <dd data-in-scope="{{ 'true' if result.scope.in_scope else 'false' }}">
+              {{ ui.badge("pass" if result.scope.in_scope else "fail", label="in scope" if result.scope.in_scope else "out of scope") }}
+              {{ result.scope.connector_id }} allow-list: {{ result.scope.allowed_databases | join(", ") }}
+            </dd>
+            <dt>EXPLAIN</dt>
+            <dd data-explain="{% if not result.explain.ran %}not-run{% elif result.explain.valid %}valid{% else %}invalid{% endif %}">
+              {% if not result.explain.ran %}{{ ui.badge("unavailable", label="not run") }} Refused before EXPLAIN.
+              {% elif result.explain.valid %}{{ ui.badge("pass", label="valid") }}
+              {% else %}{{ ui.badge("fail", label="invalid") }} {{ result.explain.error_code }} {{ result.explain.error_message }}
+              {% endif %}
+              <span class="muted small">{{ result.explain.target_label }}</span>
+            </dd>
+          </dl>
+        </div>
+      </section>
+    {% endif %}
+  </div>
+{% endblock %}
