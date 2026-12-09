@@ -5,14 +5,14 @@ from __future__ import annotations
 import re
 from typing import Any
 
+from aide.domain.pii import name_is_sensitive, redact_pii_text
+
 _EMAIL_RE = re.compile(r"^[^@\s]+@[^@\s]+\.[^@\s]+$")
 _PHONE_RE = re.compile(r"^\+?\d[\d\-\s()]{6,}$")
-_NAME_HINTS = ("NAME", "EMAIL", "PHONE", "FIRST_NAME", "LAST_NAME", "FULL_NAME", "CONTACT")
 
 
 def column_is_sensitive(name: str) -> bool:
-    upper = name.upper()
-    return any(hint in upper for hint in _NAME_HINTS)
+    return name_is_sensitive(name)
 
 
 def infer_semantic(name: str, data_type: str) -> str | None:
@@ -53,6 +53,8 @@ def mask_row(row: dict[str, Any], *, sensitive: set[str]) -> dict[str, Any]:
     for key, value in row.items():
         if key in sensitive or column_is_sensitive(key):
             masked[key] = None if value is None else mask_value(value)
+        elif isinstance(value, str):
+            masked[key] = redact_pii_text(value)
         else:
             masked[key] = value
     return masked

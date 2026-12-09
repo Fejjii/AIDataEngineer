@@ -98,6 +98,7 @@ from aide.connectors.snowflake.namespace import (
     provenance_comment,
     require_dev_namespace,
 )
+from aide.connectors.snowflake.profile_keys import exact_candidate_key, is_near_key
 from aide.connectors.snowflake.query_tags import parse_query_tag
 from aide.connectors.snowflake.read_session import PinnedReadSession
 from aide.connectors.snowflake.session import SnowflakeSession
@@ -111,6 +112,7 @@ from aide.connectors.snowflake.sql_templates import (
     top_values_sql,
 )
 from aide.domain.failures import FailureClass
+from aide.domain.pii import redact_pii_text
 from aide.domain.sql import AssetKind, AssetRef
 from aide.profiling.budgets import ProfilingBudget, resolve_live_profiling_budget
 from aide.secrets.resolvers import UnresolvedSecretError
@@ -360,6 +362,7 @@ class RealSnowflakeConnector:
             den = max(row_count, 1)
             profile_columns: list[ProfileColumn] = []
             candidate_keys: list[CandidateKey] = []
+            duplicate_groups = 0
             for index, (name, data_type, _numeric) in enumerate(specs):
                 prefix = f"C{index}"
                 null_count = _as_int(stats.get(f"{prefix}_NULL_COUNT")) or 0
@@ -369,7 +372,7 @@ class RealSnowflakeConnector:
                     TopValue(
                         value_masked=mask_value(item.get("VALUE"))
                         if sensitive
-                        else _as_str(item.get("VALUE")),
+                        else _redacted_str(item.get("VALUE")),
                         count=int(item.get("VALUE_COUNT") or 0),
                     )
                     for item in top_by_key.get(prefix, ())
@@ -387,10 +390,17 @@ class RealSnowflakeConnector:
                         inferred_semantic=infer_semantic(name, data_type),  # type: ignore[arg-type]
                     )
                 )
-                if uniqueness >= 0.99 and null_count == 0:
-                    candidate_keys.append(
-                        CandidateKey(columns=(name,), uniqueness_ratio=uniqueness)
-                    )
+                key = exact_candidate_key(
+                    name, rows=row_count, null_count=null_count, distinct_count=distinct_count
+                )
+                if key is not None:
+                    candidate_keys.append(key)
+                elif is_near_key(
+                    rows=row_count, null_count=null_count, distinct_count=distinct_count
+                ):
+                    # Surplus rows over distinct values: equals the group count when every
+                    # duplicate is a pair, and is an upper bound otherwise.
+                    duplicate_groups = max(duplicate_groups, row_count - distinct_count)
             sampled = payload.sample_fraction is not None and payload.sample_fraction < 1
             return ProfileDatasetOutput(
                 asset=asset,
@@ -398,7 +408,7 @@ class RealSnowflakeConnector:
                 sampled=sampled,
                 columns=tuple(profile_columns),
                 candidate_keys=tuple(candidate_keys),
-                duplicate_groups_estimate=0,
+                duplicate_groups_estimate=duplicate_groups,
                 profile_id=uuid4(),
             )
 
@@ -1160,6 +1170,11 @@ def _as_float(value: Any) -> float | None:
         return float(value)
     except (TypeError, ValueError):
         return None
+
+
+def _redacted_str(value: Any) -> str | None:
+    text = _as_str(value)
+    return None if text is None else redact_pii_text(text)
 
 
 def _as_str(value: Any) -> str | None:
