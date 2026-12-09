@@ -1,0 +1,135 @@
+"""F-M3/F-M4/F-L8 regression: invalid or empty fixture sources fail cleanly and classified."""
+
+from __future__ import annotations
+
+import shutil
+from pathlib import Path
+from uuid import UUID
+
+import duckdb
+import pytest
+from synthetic.vantara.validation import SourceDataInvalidError
+
+import aide.connectors.snowflake.manifest as manifest
+import aide.profiling.fixtures as fixtures
+from aide.connectors.snowflake.manifest import (
+    flattened_ident,
+    load_csvs_into_dev,
+    workflow_source_address,
+)
+from aide.domain.failures import FailureClass
+from aide.profiling.fixtures import DEMO_SELECTED_ADDRESSES, install_vantara_tables
+
+TINY = Path("synthetic/vantara/fixtures/tiny")
+WORKFLOW = UUID("12345678-1234-5678-1234-567812345678")
+PAYMENTS = ("VANTARA_RAW", "PAYMENTS", "PAYMENTS")
+REFUNDS = ("VANTARA_RAW", "PAYMENTS", "REFUNDS")
+
+
+def copy_tiny(tmp_path: Path) -> tuple[Path, Path]:
+    package = tmp_path / "pkg"
+    tiny = package / "fixtures" / "tiny"
+    shutil.copytree(TINY, tiny)
+    return package, tiny
+
+
+def zero_byte(tiny: Path, relative: str) -> None:
+    for version in ("v1", "v2"):
+        (tiny / version / "csv" / relative).write_bytes(b"")
+
+
+def header_only(tiny: Path, relative: str) -> None:
+    for version in ("v1", "v2"):
+        path = tiny / version / "csv" / relative
+        path.write_text(path.read_text(encoding="utf-8").splitlines()[0] + "\n", encoding="utf-8")
+
+
+def bad_total_amount(tiny: Path) -> None:
+    for version in ("v1", "v2"):
+        path = tiny / version / "csv" / "billing" / "invoices.csv"
+        lines = path.read_text(encoding="utf-8").splitlines(keepends=True)
+        header = lines[0].rstrip("\n").split(",")
+        index = header.index("TOTAL_AMOUNT")
+        cells = lines[1].rstrip("\n").split(",")
+        cells[index] = "abc"
+        lines[1] = ",".join(cells) + "\n"
+        path.write_text("".join(lines), encoding="utf-8")
+
+
+@pytest.fixture
+def redirected(tmp_path: Path, monkeypatch: pytest.MonkeyPatch) -> Path:
+    package, tiny = copy_tiny(tmp_path)
+    monkeypatch.setattr(fixtures, "TINY_FIXTURE_ROOT", tiny)
+    monkeypatch.setattr(manifest, "PACKAGE_ROOT", package)
+    return tiny
+
+
+@pytest.mark.parametrize("version", ["v1", "v2"])
+def test_committed_fixtures_still_install_and_load(version: str) -> None:
+    conn = duckdb.connect()
+    install_vantara_tables(conn, version)
+    loaded = load_csvs_into_dev(
+        conn,
+        workflow_id=WORKFLOW,
+        version=version,
+        selected=DEMO_SELECTED_ADDRESSES,
+        flattened=False,
+    )
+    assert all(item.row_count > 0 for item in loaded)
+
+
+def test_zero_byte_csv_is_classified_on_install(redirected: Path) -> None:
+    zero_byte(redirected, "payments/refunds.csv")
+    with pytest.raises(SourceDataInvalidError) as caught:
+        install_vantara_tables(duckdb.connect(), "v1")
+    assert caught.value.failure_class is FailureClass.SOURCE_DATA_INVALID
+    assert "refunds.csv" in str(caught.value)
+
+
+def test_zero_byte_csv_is_classified_on_dev_load(redirected: Path) -> None:
+    zero_byte(redirected, "payments/refunds.csv")
+    with pytest.raises(SourceDataInvalidError) as caught:
+        load_csvs_into_dev(
+            duckdb.connect(),
+            workflow_id=WORKFLOW,
+            version="v1",
+            selected=(REFUNDS,),
+            flattened=False,
+        )
+    assert caught.value.failure_class is FailureClass.SOURCE_DATA_INVALID
+
+
+def test_bad_typed_value_is_classified_without_echoing_it(redirected: Path) -> None:
+    bad_total_amount(redirected)
+    with pytest.raises(SourceDataInvalidError) as caught:
+        install_vantara_tables(duckdb.connect(), "v1")
+    message = str(caught.value)
+    assert "TOTAL_AMOUNT" in message
+    assert "abc" not in message
+
+
+def test_header_mismatch_is_classified(redirected: Path) -> None:
+    for version in ("v1", "v2"):
+        path = redirected / version / "csv" / "payments" / "payments.csv"
+        text = path.read_text(encoding="utf-8")
+        path.write_text(text.replace("PAID_AT", "PAID_ON", 1), encoding="utf-8")
+    with pytest.raises(SourceDataInvalidError) as caught:
+        install_vantara_tables(duckdb.connect(), "v1")
+    assert "header" in str(caught.value)
+
+
+@pytest.mark.parametrize("flattened", [False, True])
+def test_header_only_source_loads_as_typed_empty_table(redirected: Path, flattened: bool) -> None:
+    header_only(redirected, "payments/payments.csv")
+    conn = duckdb.connect()
+    loaded = load_csvs_into_dev(
+        conn,
+        workflow_id=WORKFLOW,
+        version="v1",
+        selected=(PAYMENTS,),
+        flattened=flattened,
+    )
+    assert loaded[0].row_count == 0
+    target = workflow_source_address(WORKFLOW, PAYMENTS)
+    ident = f'"{flattened_ident(target)}"' if flattened else f'"{target[1]}"."{target[2]}"'
+    conn.execute(f"SELECT timezone('UTC', PAID_AT), AMOUNT + 0 FROM {ident}").fetchall()
