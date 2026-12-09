@@ -9,7 +9,7 @@ from typing import Any
 from uuid import UUID
 
 from aide.capabilities.io import ProfileColumn, TopValue
-from aide.domain.pii import name_is_sensitive, redact_pii_text
+from aide.domain.pii import name_is_sensitive, redact_pii_text, redact_pii_value
 
 _EMAIL_RE = re.compile(r"^[^@\s]+@[^@\s]+\.[^@\s]+$")
 _PHONE_RE = re.compile(r"^\+?\d[\d\-\s()]{6,}$")
@@ -61,10 +61,8 @@ def mask_row(row: dict[str, Any], *, sensitive: set[str]) -> dict[str, Any]:
         converted = jsonable(value)
         if key in sensitive or column_is_sensitive(key):
             masked[key] = None if converted is None else mask_value(converted)
-        elif isinstance(converted, str):
-            masked[key] = redact_pii_text(converted)
         else:
-            masked[key] = converted
+            masked[key] = redact_pii_value(converted)
     return masked
 
 

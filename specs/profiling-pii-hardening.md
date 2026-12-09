@@ -17,7 +17,10 @@
 
 - `aide.connectors.snowflake.profile_keys` (shared by the fake and real connectors):
   - `exact_candidate_key`: a single-column candidate key needs no nulls and
-    `distinct_count == rows` (`uniqueness_ratio = 1.0`).
+    `distinct_count == rows` (`uniqueness_ratio = 1.0`) over every row of the table. A sample
+    can show that a column is not a key but never that it is one, so a sampled profile
+    reports no candidate keys (round 2: with 300k rows, 3,000 duplicated `ORDER_ID` and
+    `max_rows=1000`, a 1,000-row sample looked exactly unique and brought the false key back).
   - `is_near_key`: uniqueness ≥ 0.99 and no nulls, but not exact. Duplicate groups are
     counted on these columns.
   - `profile_row_limit`: `min(row_count, budget.max_rows)`, further reduced by a
@@ -38,13 +41,18 @@
   - Row sampling on live Snowflake is not in this slice (see Remaining).
 - `aide.domain.pii`:
   - Shared name hints, with `ADDRESS`, `IBAN`, `TAX_ID`, `SSN`, `PASSPORT` and `BIRTH` added.
-  - `redact_pii_text` masks emails (keeping the domain), IBANs (compact or spaced) and phone
-    numbers with a leading `+` inside any text.
+  - `redact_pii_text` masks emails (keeping the domain), IBANs (compact or spaced, any case,
+    masked only when the ISO 13616 mod-97 check passes) and phone numbers inside any text:
+    `+` international, `00`-prefixed international, North American `(555) 010-4477` /
+    `555-010-4477`, and national trunk-0 numbers with at least 9 digits.
+  - `redact_pii_value` applies it to strings, decoded bytes, and dict and list values
+    (recursively; a nested key whose name looks sensitive is masked whole).
   - Dates, ISO timestamps, ids such as `INV-000123` and plain codes are not touched.
 - Both masking layers (`connectors/snowflake/masking.py`, `profiling/masking.py`) apply
-  `redact_pii_text` to every string value of non-sensitive columns in `mask_row`. Profile top
-  values and string min/max are redacted too (`mask_profile_columns` and the connectors'
-  top-value lists).
+  `redact_pii_value` to every value of non-sensitive columns in `mask_row`. Profile top
+  values and min/max are redacted too (`mask_profile_columns`, the connectors' top-value
+  lists and `mask_profile_bound` for the connectors' min/max, which masks a sensitive
+  column's min/max whole).
 
 ## Acceptance criteria
 
@@ -54,9 +62,13 @@
 3. With `max_rows=1000` on a 3,000-row table, the profile is `sampled`, top-value counts sum to
    1,000, and two runs give identical column profiles.
 4. Exceeding `max_seconds` raises `RESOURCE_LIMIT`.
-5. Emails, IBANs and phone numbers in any text column are masked, and `ADDRESS`, `IBAN` and
+5. A sampled profile never reports an exact candidate key; the audit's 300k-row,
+   3,000-duplicate, `max_rows=1000` case does not report `ORDER_ID`.
+6. Emails, IBANs and phone numbers in any text column are masked, and `ADDRESS`, `IBAN` and
    `TAX_ID` columns are masked by name. Amounts, ids, dates and codes are unchanged.
-6. The offline Vantara profiling, modelling and benchmark tests stay green.
+   National, North American and `00`-prefixed phones, lower-case IBANs, values nested in
+   dicts and lists, connector bytes, and profile min/max are masked too.
+7. The offline Vantara profiling, modelling and benchmark tests stay green.
 
 ## Remaining (not in this slice)
 

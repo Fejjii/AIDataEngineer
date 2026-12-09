@@ -91,6 +91,7 @@ from aide.connectors.snowflake.health import (
 from aide.connectors.snowflake.masking import (
     column_is_sensitive,
     infer_semantic,
+    mask_profile_bound,
     mask_row,
     mask_value,
 )
@@ -383,15 +384,24 @@ class RealSnowflakeConnector:
                         name=name,
                         null_ratio=null_count / den,
                         distinct_ratio=uniqueness,
-                        min=stats.get(f"{prefix}_MIN_VALUE"),
-                        max=stats.get(f"{prefix}_MAX_VALUE"),
+                        min=mask_profile_bound(
+                            stats.get(f"{prefix}_MIN_VALUE"), sensitive=sensitive
+                        ),
+                        max=mask_profile_bound(
+                            stats.get(f"{prefix}_MAX_VALUE"), sensitive=sensitive
+                        ),
                         mean=_as_float(stats.get(f"{prefix}_MEAN_VALUE")),
                         top_values=top_values,
                         inferred_semantic=infer_semantic(name, data_type),  # type: ignore[arg-type]
                     )
                 )
+                # The column statistics cover every row; no row sampling here yet.
                 key = exact_candidate_key(
-                    name, rows=row_count, null_count=null_count, distinct_count=distinct_count
+                    name,
+                    rows=row_count,
+                    null_count=null_count,
+                    distinct_count=distinct_count,
+                    sampled=False,
                 )
                 if key is not None:
                     candidate_keys.append(key)

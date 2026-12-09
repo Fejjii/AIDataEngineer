@@ -5,7 +5,7 @@ from __future__ import annotations
 import re
 from typing import Any
 
-from aide.domain.pii import name_is_sensitive, redact_pii_text
+from aide.domain.pii import name_is_sensitive, redact_pii_value
 
 _EMAIL_RE = re.compile(r"^[^@\s]+@[^@\s]+\.[^@\s]+$")
 _PHONE_RE = re.compile(r"^\+?\d[\d\-\s()]{6,}$")
@@ -48,13 +48,18 @@ def mask_value(value: Any) -> str:
     return text[0] + "***"
 
 
+def mask_profile_bound(value: Any, *, sensitive: bool) -> Any:
+    """Mask a profile min or max: whole for a sensitive column, value-based otherwise."""
+    if value is None:
+        return None
+    return mask_value(value) if sensitive else redact_pii_value(value)
+
+
 def mask_row(row: dict[str, Any], *, sensitive: set[str]) -> dict[str, Any]:
     masked: dict[str, Any] = {}
     for key, value in row.items():
         if key in sensitive or column_is_sensitive(key):
             masked[key] = None if value is None else mask_value(value)
-        elif isinstance(value, str):
-            masked[key] = redact_pii_text(value)
         else:
-            masked[key] = value
+            masked[key] = redact_pii_value(value)
     return masked

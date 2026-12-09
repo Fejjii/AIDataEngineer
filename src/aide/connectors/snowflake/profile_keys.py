@@ -1,7 +1,9 @@
 """Candidate-key, duplicate-group and row-budget rules shared by the Snowflake connectors.
 
-A column is a candidate key only when it is exactly unique and has no nulls (audit F-L6).
-A column that is almost unique (a near key) is where duplicate groups are counted.
+A column is a candidate key only when it is exactly unique and has no nulls over every row of
+the table (audit F-L6). A sample can show that a column is not a key but never that it is
+one, so a sampled profile reports no candidate keys. A column that is almost unique (a near
+key) is where duplicate groups are counted.
 """
 
 from __future__ import annotations
@@ -20,8 +22,10 @@ def profile_row_limit(row_count: int, budget: Budget, sample_fraction: float | N
 
 
 def exact_candidate_key(
-    name: str, *, rows: int, null_count: int, distinct_count: int
+    name: str, *, rows: int, null_count: int, distinct_count: int, sampled: bool
 ) -> CandidateKey | None:
+    if sampled:
+        return None
     if rows > 0 and null_count == 0 and distinct_count == rows:
         return CandidateKey(columns=(name,), uniqueness_ratio=1.0)
     return None

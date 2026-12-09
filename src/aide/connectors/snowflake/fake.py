@@ -76,6 +76,7 @@ from aide.connectors.snowflake.health import health_snapshot
 from aide.connectors.snowflake.masking import (
     column_is_sensitive,
     infer_semantic,
+    mask_profile_bound,
     mask_row,
     mask_value,
 )
@@ -339,7 +340,7 @@ class FakeSnowflakeConnector:
             )
         try:
             profile_columns, candidate_keys, duplicate_groups = self._profile_columns(
-                source, columns, selected, profiled_rows, payload, started
+                source, columns, selected, profiled_rows, sampled, payload, started
             )
         finally:
             if sampled:
@@ -362,6 +363,7 @@ class FakeSnowflakeConnector:
         columns: tuple[tuple[str, str, bool], ...],
         selected: tuple[str, ...],
         profiled_rows: int,
+        sampled: bool,
         payload: ProfileDatasetInput,
         started: float,
     ) -> tuple[list[ProfileColumn], list[CandidateKey], int]:
@@ -404,15 +406,19 @@ class FakeSnowflakeConnector:
                     name=name,
                     null_ratio=null_count / ratio_den,
                     distinct_ratio=uniqueness,
-                    min=min_value,
-                    max=max_value,
+                    min=mask_profile_bound(min_value, sensitive=sensitive),
+                    max=mask_profile_bound(max_value, sensitive=sensitive),
                     mean=mean_value,
                     top_values=top_values,
                     inferred_semantic=infer_semantic(name, dtype),  # type: ignore[arg-type]
                 )
             )
             key = exact_candidate_key(
-                name, rows=profiled_rows, null_count=null_count, distinct_count=distinct_count
+                name,
+                rows=profiled_rows,
+                null_count=null_count,
+                distinct_count=distinct_count,
+                sampled=sampled,
             )
             if key is not None:
                 candidate_keys.append(key)
