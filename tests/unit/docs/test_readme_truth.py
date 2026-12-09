@@ -18,7 +18,10 @@ README = REPO_ROOT / "README.md"
 
 
 def _committed_metrics() -> dict[str, object]:
-    return json.loads((REPO_ROOT / BENCHMARK_METRICS_PATH).read_text(encoding="utf-8"))
+    loaded: dict[str, object] = json.loads(
+        (REPO_ROOT / BENCHMARK_METRICS_PATH).read_text(encoding="utf-8")
+    )
+    return loaded
 
 
 def test_committed_benchmark_metrics_cover_every_readme_row() -> None:
