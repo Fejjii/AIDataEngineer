@@ -1,6 +1,36 @@
-# Data Pilot AI Codex Cloud instructions
+# Data Pilot AI agent instructions (Codex and Claude Code)
 
-These instructions apply to every Codex Cloud task in this repository.
+`AGENTS.md` and `CLAUDE.md` hold the same text. Edit both in the same commit.
+
+## Current working rules (from docs/HANDOFF.md, 7 Dec 2026)
+
+Read [`docs/HANDOFF.md`](docs/HANDOFF.md) first. It is the source of truth for the mission,
+the Phase 2 PR list and the session state, and it is updated at the end of every session.
+
+Where this section conflicts with an older section below, this section wins:
+
+- Never merge, force-push or touch `main`. Merging needs Sofien's OK; Griller reviews at merge
+  time, after tests are green.
+- No outbound messages, issue comments (including the issue #44 receipts) or Notion writes
+  unless Sofien asks. Record run evidence in the PR body and in `docs/HANDOFF.md` instead.
+- Synthetic data only. Do not change secrets, CI schedules or the Railway deploy. No GitHub
+  Actions spend: gates run locally.
+- Test-first: write a failing regression test, then the fix, plus `specs/<slug>.md`. One
+  branch per change (`fix/<slug>` or `codex/<slug>`) cut from `origin/main`, with one draft PR.
+- Gates before a draft PR: `uv run ruff check .`, `uv run ruff format --check .`,
+  `uv run mypy src tests asgi.py`, `uv run lint-imports`, `uv run alembic upgrade head`,
+  `uv run alembic check`, `uv run pytest -rs` with `AIDE_DATABASE_URL` and
+  `AIDE_TEST_DATABASE_URL` pointing at a PostgreSQL 16 database.
+- Until PR-9 (`fix/cli-hygiene`) is merged, revert `synthetic/vantara/expected/` before
+  each commit, because the test suite rewrites `summary.json`.
+- Each PR body has acceptance criteria, real test output, the merge order and a Handoff
+  section.
+- Never claim something works without evidence: SHA, command and counts.
+
+## Codex Cloud instructions (13 Oct 2026)
+
+These instructions apply to every Codex Cloud task in this repository, subject to the
+current working rules above.
 
 ## Execution visibility
 
