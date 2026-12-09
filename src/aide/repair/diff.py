@@ -4,6 +4,7 @@ from __future__ import annotations
 
 import hashlib
 import re
+from collections.abc import Iterable
 
 import sqlglot
 from sqlglot import exp
@@ -15,6 +16,14 @@ from aide.generation.validate import strip_jinja_for_parse
 CONFIG_RE = re.compile(r"\{\{\s*config\s*\((.*?)\)\s*\}\}", re.I | re.S)
 MATERIALIZATION_RE = re.compile(r"materialized\s*=\s*['\"]([^'\"]+)['\"]", re.I)
 MACRO_RE = re.compile(r"\{%\s*(macro|from|import)\b", re.I)
+# Text the column rewrite must never touch: Jinja blocks and comments, string literals,
+# and SQL comments.
+JINJA_RE = re.compile(r"\{\{.*?\}\}|\{%.*?%\}|\{#.*?#\}", re.S)
+_NON_CODE_RE = re.compile(
+    rf"{JINJA_RE.pattern}|'(?:[^']|'')*'|--[^\n]*|/\*.*?\*/",
+    re.S,
+)
+ALIAS_PREFIX_RE = re.compile(r"\bas\s+\"?$", re.I)
 YAML_TEST_RE = re.compile(
     r"tests:\n(?:[ \t]+-\s+[^\n]+\n)+",
     re.I,
@@ -26,16 +35,46 @@ def sha256_text(value: str) -> str:
 
 
 def replace_column_reference(sql: str, from_column: str, to_column: str) -> str:
-    """Replace the exact source-column identifier. Leave aliases unchanged.
+    """Replace references to the exact source column. Leave everything else unchanged.
 
-    Case-sensitive on purpose: ``INVOICE_STATUS as invoice_status`` must become
-    ``STATUS as invoice_status``, not ``STATUS as STATUS``.
+    Only identifier tokens are rewritten. String literals, SQL and Jinja comments, Jinja
+    blocks and ``AS`` aliases keep their text. Case-sensitive on purpose:
+    ``INVOICE_STATUS as invoice_status`` must become ``STATUS as invoice_status``.
     """
-    return _word_replace(sql, from_column, to_column)
+    word = re.compile(rf"\b{re.escape(from_column)}\b")
+    parts: list[str] = []
+    position = 0
+    for match in _NON_CODE_RE.finditer(sql):
+        parts.append(_replace_in_code(sql[position : match.start()], word, to_column))
+        parts.append(match.group(0))
+        position = match.end()
+    parts.append(_replace_in_code(sql[position:], word, to_column))
+    return "".join(parts)
 
 
-def _word_replace(sql: str, from_column: str, to_column: str) -> str:
-    return re.sub(rf"\b{re.escape(from_column)}\b", to_column, sql)
+def _replace_in_code(code: str, word: re.Pattern[str], to_column: str) -> str:
+    def swap(match: re.Match[str]) -> str:
+        if ALIAS_PREFIX_RE.search(code, 0, match.start()):
+            return match.group(0)
+        return to_column
+
+    return word.sub(swap, code)
+
+
+def _ast_column_rewrite(sql: str, from_column: str, to_column: str) -> str:
+    """Canonical SQL with only ``exp.Column`` nodes named ``from_column`` renamed."""
+    tree = _parse(sql)
+    if tree is None:
+        return _canonical(replace_column_reference(sql, from_column, to_column))
+
+    def swap(node: exp.Expression) -> exp.Expression:
+        if isinstance(node, exp.Column) and node.name == from_column:
+            renamed = node.copy()
+            renamed.set("this", exp.to_identifier(to_column, quoted=node.this.quoted))
+            return renamed
+        return node
+
+    return tree.transform(swap).sql(dialect="duckdb")
 
 
 def parsed_diff(
@@ -53,8 +92,10 @@ def parsed_diff(
     """
     replacements = _column_replacements(original_sql, patched_sql)
     expected = ((from_column.upper(), to_column.upper()),)
-    expected_rewrite = replace_column_reference(original_sql, from_column, to_column)
-    other_sql_changed = _canonical(patched_sql) != _canonical(expected_rewrite)
+    expected_canonical = _ast_column_rewrite(original_sql, from_column, to_column)
+    other_sql_changed = _canonical(patched_sql) != expected_canonical
+    if JINJA_RE.findall(original_sql) != JINJA_RE.findall(patched_sql):
+        other_sql_changed = True
     if replacements != expected:
         other_sql_changed = True
     join_changed = _join_signature(original_sql) != _join_signature(patched_sql)
@@ -126,8 +167,8 @@ def parsed_diff(
 def _column_replacements(original_sql: str, patched_sql: str) -> tuple[tuple[str, str], ...]:
     original_cols = _column_names(original_sql)
     patched_cols = _column_names(patched_sql)
-    removed = [name for name in original_cols if name not in patched_cols]
-    added = [name for name in patched_cols if name not in original_cols]
+    removed = _unique(name for name in original_cols if name not in patched_cols)
+    added = _unique(name for name in patched_cols if name not in original_cols)
     if len(removed) == 1 and len(added) == 1:
         return ((removed[0], added[0]),)
     if original_sql == patched_sql:
@@ -137,10 +178,15 @@ def _column_replacements(original_sql: str, patched_sql: str) -> tuple[tuple[str
     new_tokens = _ident_tokens(patched_sql)
     if len(orig_tokens) == len(new_tokens):
         for left, right in zip(orig_tokens, new_tokens, strict=True):
-            if left != right:
+            if left != right and (left, right) not in token_pairs:
                 token_pairs.append((left, right))
         return tuple(token_pairs)
     return tuple((item, "?") for item in removed) + tuple(("?", item) for item in added)
+
+
+def _unique(names: Iterable[str]) -> list[str]:
+    """Distinct names in first-seen order: N references to one column are one mapping."""
+    return list(dict.fromkeys(names))
 
 
 def _ident_tokens(sql: str) -> tuple[str, ...]:
