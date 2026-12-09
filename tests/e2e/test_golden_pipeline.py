@@ -6,7 +6,7 @@ repair, Verifier, PostgreSQL persistence) and asserts hand-computed results from
 ``tests/e2e/golden/expected.json``.
 
 Tests marked ``xfail(strict=True)`` assert the behaviour a Phase 2 fix delivers.
-They fail on main today. When the fix lands they pass, strict xfail turns that
+They fail until the fix is on main. When the fix lands they pass, strict xfail turns that
 into a failure, and the marker must be removed in the same change.
 """
 
@@ -202,12 +202,12 @@ async def test_golden_run_persists_no_raw_contact_pii(
     assert emails == [("***", "***")]
 
 
-async def test_planted_duplicate_header_inflates_revenue_on_main(
+async def test_planted_duplicate_header_fans_out_the_facts(
     session_factory: async_sessionmaker[AsyncSession],
     tmp_path: Path,
     monkeypatch: pytest.MonkeyPatch,
 ) -> None:
-    """Documents the F-H1 blast radius on the golden data, independent of the fix."""
+    """Pins the F-H1 blast radius: what the duplicate header does to the built facts."""
     package, tiny = copy_golden(tmp_path)
     plant(tiny, "billing/invoices.csv", lambda rows: [*rows, dict(rows[0])])
     redirect(monkeypatch, package)
@@ -218,14 +218,13 @@ async def test_planted_duplicate_header_inflates_revenue_on_main(
     ):
         planted = EXPECTED["planted"]["P1_duplicate_invoice_header"]
         fct_rows = run.scalar('SELECT count(*) FROM "AIDE_DEV"."fct_invoice_line"')
-        if fct_rows == planted["fct_invoice_line_rows_on_main"]:
-            assert _totals(run) == planted["silent_totals_on_main"]
+        if fct_rows == planted["fct_invoice_line_rows"]:
+            assert _totals(run) == planted["planted_totals"]
             return
     pytest.skip("headers are deduplicated before the fact table; nothing inflates")
 
 
-@pytest.mark.xfail(strict=True, reason="F-H1: duplicate invoice headers pass every gate")
-async def test_planted_duplicate_invoice_header_is_caught(
+async def test_planted_duplicate_invoice_header_is_caught(  # F-H1, fixed by #50
     session_factory: async_sessionmaker[AsyncSession],
     tmp_path: Path,
     monkeypatch: pytest.MonkeyPatch,
@@ -253,7 +252,7 @@ def _negative_payment_5(rows: Edit) -> Edit:
     ],
     ids=["P2_null_line_amount", "P3_negative_payment"],
 )
-async def test_planted_bad_money_is_silent_on_main(
+async def test_planted_bad_money_moves_totals_by_the_planted_amount(
     session_factory: async_sessionmaker[AsyncSession],
     tmp_path: Path,
     monkeypatch: pytest.MonkeyPatch,
@@ -261,14 +260,14 @@ async def test_planted_bad_money_is_silent_on_main(
     edit: object,
     key: str,
 ) -> None:
-    """Documents the F-M1/F-M2 effect: the totals move by exactly the planted amount."""
+    """Pins the F-M1/F-M2 effect: the totals move by exactly the planted amount."""
     package, tiny = copy_golden(tmp_path)
     plant(tiny, relative, edit)
     redirect(monkeypatch, package)
     run = await run_golden(session_factory, tmp_path / "work")
     if not run.result.execute_ok:
         pytest.skip("the planted value is rejected before the mart is built")
-    assert _totals(run) == EXPECTED["planted"][key]["silent_totals_on_main"]
+    assert _totals(run) == EXPECTED["planted"][key]["planted_totals"]
 
 
 @pytest.mark.parametrize(

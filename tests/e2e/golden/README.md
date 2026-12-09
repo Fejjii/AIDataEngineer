@@ -107,9 +107,9 @@ Each planted issue is applied to a temporary copy of the tree, in v1 and v2, and
 the manifest is re-pinned (the bad data arrives through a correctly pinned
 delivery), except P6, which changes a file after pinning.
 
-| id | plant | finding | on main today | after the fix |
+| id | plant | finding | before the fix | after the fix |
 |---|---|---|---|---|
-| P1 | invoice 101's header row duplicated | F-H1 | every gate PASS; invoiced 965.50 (+300.00, lines fan out), paid 855.50 (+300.00), refunded 80.00 (+30.00); `fct_invoice_line` 10 rows | a gate fails, Verifier ≠ PASS |
+| P1 | invoice 101's header row duplicated | F-H1 (**fixed by #50**) | every gate PASS; invoiced 965.50 (+300.00, lines fan out), paid 855.50 (+300.00), refunded 80.00 (+30.00); `fct_invoice_line` 10 rows | a gate fails, Verifier ≠ PASS |
 | P2 | line 1004 `AMOUNT` blank | F-M1 | PASS; invoiced 515.50 (−150.00) | a gate fails |
 | P3 | payment 5 `AMOUNT` = −75.50 | F-M2 | PASS; paid 404.50 (−151.00) | a gate fails |
 | P4 | invoice 104 `TOTAL_AMOUNT` = `abc` (type drift) | F-M3 | raw DuckDB `ConversionException` | classified `SOURCE_DATA_INVALID`, value not echoed |

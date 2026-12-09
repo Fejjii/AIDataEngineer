@@ -67,16 +67,16 @@
   "planted": {
     "P1_duplicate_invoice_header": {
       "finding": "F-H1",
-      "silent_totals_on_main": {"invoiced": "965.50", "paid": "855.50", "refunded": "80.00"},
-      "fct_invoice_line_rows_on_main": 10
+      "planted_totals": {"invoiced": "965.50", "paid": "855.50", "refunded": "80.00"},
+      "fct_invoice_line_rows": 10
     },
     "P2_null_line_amount": {
       "finding": "F-M1",
-      "silent_totals_on_main": {"invoiced": "515.50", "paid": "555.50", "refunded": "50.00"}
+      "planted_totals": {"invoiced": "515.50", "paid": "555.50", "refunded": "50.00"}
     },
     "P3_negative_payment": {
       "finding": "F-M2",
-      "silent_totals_on_main": {"invoiced": "665.50", "paid": "404.50", "refunded": "50.00"}
+      "planted_totals": {"invoiced": "665.50", "paid": "404.50", "refunded": "50.00"}
     },
     "P5_header_only_refunds": {
       "finding": "F-M4",
