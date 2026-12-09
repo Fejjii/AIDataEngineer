@@ -57,6 +57,7 @@ class BusinessExpectation:
     unknown_customer_sk: str
     unknown_invoice_count: int
     unresolved_customer_ids: tuple[str, ...]
+    null_amount_rows: int = 0
 
 
 def fixture_csv_root(version: str) -> Path:
@@ -84,8 +85,16 @@ def customer_sk_for(customer_id: str, known_customer_ids: set[str]) -> str:
     return UNKNOWN_CUSTOMER_SK
 
 
-def expect_business_correctness(version: str) -> BusinessExpectation:
-    root = fixture_csv_root(version)
+def _amount(raw: str | None) -> Decimal | None:
+    """Parse a money cell. Blank cells are missing values, matching SQL ``sum()``."""
+    text = (raw or "").strip()
+    return Decimal(text) if text else None
+
+
+def expect_business_correctness(
+    version: str, *, csv_root: Path | None = None
+) -> BusinessExpectation:
+    root = csv_root if csv_root is not None else fixture_csv_root(version)
     customers = _read_csv(root / "billing" / "customers.csv")
     invoices = _read_csv(root / "billing" / "invoices.csv")
     lines = _read_csv(root / "billing" / "invoice_lines.csv")
@@ -105,6 +114,15 @@ def expect_business_correctness(version: str) -> BusinessExpectation:
     refunds_on_dropped = sum(1 for row in refunds if row["PAYMENT_ID"] in dropped_ids)
 
     measures: dict[tuple[str, str, str], list[Decimal]] = {}
+    null_amount_rows = 0
+
+    def add(amounts: list[Decimal], index: int, raw: str | None) -> None:
+        nonlocal null_amount_rows
+        value = _amount(raw)
+        if value is None:
+            null_amount_rows += 1
+        else:
+            amounts[index] += value
 
     def bucket(customer_id: str, day: str, currency: str) -> list[Decimal]:
         key = (customer_sk_for(customer_id, known_ids), day, currency)
@@ -117,7 +135,7 @@ def expect_business_correctness(version: str) -> BusinessExpectation:
             invoice["ISSUE_DATE"],
             normalize_currency(invoice["CURRENCY"]),
         )
-        amounts[0] += Decimal(line["AMOUNT"])
+        add(amounts, 0, line["AMOUNT"])
 
     for payment in survivors:
         invoice = invoice_by_id[payment["INVOICE_ID"]]
@@ -126,7 +144,7 @@ def expect_business_correctness(version: str) -> BusinessExpectation:
             _utc_day(payment["PAID_AT"]),
             normalize_currency(invoice["CURRENCY"]),
         )
-        amounts[1] += Decimal(payment["AMOUNT"])
+        add(amounts, 1, payment["AMOUNT"])
 
     for refund in refunds:
         payment = payment_by_id[refund["PAYMENT_ID"]]
@@ -136,7 +154,7 @@ def expect_business_correctness(version: str) -> BusinessExpectation:
             _utc_day(refund["REFUNDED_AT"]),
             normalize_currency(invoice["CURRENCY"]),
         )
-        amounts[2] += Decimal(refund["AMOUNT"])
+        add(amounts, 2, refund["AMOUNT"])
 
     mart_rows = tuple(
         MartRow(
@@ -187,6 +205,7 @@ def expect_business_correctness(version: str) -> BusinessExpectation:
         unknown_customer_sk=UNKNOWN_CUSTOMER_SK,
         unknown_invoice_count=unknown_invoices,
         unresolved_customer_ids=unresolved,
+        null_amount_rows=null_amount_rows,
     )
 
 

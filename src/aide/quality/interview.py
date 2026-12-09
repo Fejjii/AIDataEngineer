@@ -132,6 +132,34 @@ def evaluate_interview_quality(
                 check_id="invoice_line_sum_matches_mart", passed=False, detail=str(exc)
             )
         )
+    _check_scalar(
+        execute,
+        checks,
+        check_id="fct_invoice_line_grain_unique",
+        sql=f"SELECT COUNT(*) - COUNT(DISTINCT invoice_line_id) FROM {lines}",
+        passed_when=lambda value: value == 0,
+        detail=lambda value: f"duplicate_rows={value}",
+    )
+    source_lines = _relation(schema, "stg_billing__invoice_lines", quoted=quoted_identifiers)
+    source_invoices = _relation(schema, "stg_billing__invoices", quoted=quoted_identifiers)
+    # Expected side uses a semi-join, never an inner join, so duplicated invoice
+    # headers cannot multiply it the same way they multiply fct_invoice_line.
+    _check_scalar(
+        execute,
+        checks,
+        check_id="invoice_line_total_matches_source_lines",
+        sql=(
+            "SELECT CASE WHEN abs("
+            f"(SELECT coalesce(sum(invoiced_amount), 0) FROM {mart}) - "
+            "(SELECT coalesce(sum(cast(source_lines.amount AS decimal(18, 2))), 0) "
+            f"FROM {source_lines} source_lines WHERE EXISTS ("
+            f"SELECT 1 FROM {source_invoices} source_invoices "
+            "WHERE source_invoices.invoice_id = source_lines.invoice_id))"
+            ") > 0.01 THEN 1 ELSE 0 END"
+        ),
+        passed_when=lambda value: value == 0,
+        detail=lambda value: "matches" if value == 0 else "mart_differs_from_source_lines",
+    )
     try:
         payments = _relation(schema, "fct_payment", quoted=quoted_identifiers)
         recon_pay = execute(
@@ -259,6 +287,50 @@ def evaluate_interview_quality(
         ),
         passed_when=lambda value: value == 0,
         detail=lambda value: f"deleted_survivors={value}",
+    )
+    money_columns = (
+        (staged_lines, "amount"),
+        (invoices, "total_amount"),
+        (staged_payments, "amount"),
+        (staged_refunds, "amount"),
+        (lines, "amount"),
+        (_relation(schema, "fct_payment", quoted=quoted_identifiers), "amount"),
+    )
+    _check_scalar(
+        execute,
+        checks,
+        check_id="money_amounts_not_null",
+        sql="SELECT "
+        + " + ".join(
+            f"(SELECT COUNT(*) FROM {relation} WHERE {column} IS NULL)"
+            for relation, column in money_columns
+        ),
+        passed_when=lambda value: value == 0,
+        detail=lambda value: f"null_amount_rows={value}",
+    )
+    _check_scalar(
+        execute,
+        checks,
+        check_id="money_amounts_non_negative",
+        sql="SELECT "
+        + " + ".join(
+            f"(SELECT COUNT(*) FROM {relation} WHERE {column} < 0)"
+            for relation, column in money_columns
+        ),
+        passed_when=lambda value: value == 0,
+        detail=lambda value: f"negative_amount_rows={value}",
+    )
+    _check_scalar(
+        execute,
+        checks,
+        check_id="refunds_within_payment",
+        sql=(
+            f"SELECT COUNT(*) FROM {staged_refunds} refunds "
+            f"INNER JOIN {staged_payments} payments ON refunds.payment_id = payments.payment_id "
+            "WHERE refunds.amount > payments.amount"
+        ),
+        passed_when=lambda value: value == 0,
+        detail=lambda value: f"refunds_over_payment={value}",
     )
     passed = all(item.passed for item in checks) and not missing
     return ValidationReport(
