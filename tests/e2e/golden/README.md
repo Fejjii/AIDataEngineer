@@ -110,12 +110,12 @@ delivery), except P6, which changes a file after pinning.
 | id | plant | finding | before the fix | after the fix |
 |---|---|---|---|---|
 | P1 | invoice 101's header row duplicated | F-H1 (**fixed by #50**) | every gate PASS; invoiced 965.50 (+300.00, lines fan out), paid 855.50 (+300.00), refunded 80.00 (+30.00); `fct_invoice_line` 10 rows | a gate fails, Verifier ≠ PASS |
-| P2 | line 1004 `AMOUNT` blank | F-M1 | PASS; invoiced 515.50 (−150.00) | a gate fails |
-| P3 | payment 5 `AMOUNT` = −75.50 | F-M2 | PASS; paid 404.50 (−151.00) | a gate fails |
-| P4 | invoice 104 `TOTAL_AMOUNT` = `abc` (type drift) | F-M3 | raw DuckDB `ConversionException` | classified `SOURCE_DATA_INVALID`, value not echoed |
-| P5 | `refunds.csv` header only (legitimately empty) | F-M4 | `EXECUTE_FAILED` | runs; 9 mart rows; invoiced 665.50, paid 555.50, refunded 0.00 |
+| P2 | line 1004 `AMOUNT` blank | F-M1 (**fixed by #52**) | PASS; invoiced 515.50 (−150.00) | a gate fails |
+| P3 | payment 5 `AMOUNT` = −75.50 | F-M2 (**fixed by #52**) | PASS; paid 404.50 (−151.00) | a gate fails |
+| P4 | invoice 104 `TOTAL_AMOUNT` = `abc` (type drift) | F-M3 (**fixed by #53**) | raw DuckDB `ConversionException` | classified `SOURCE_DATA_INVALID`, value not echoed |
+| P5 | `refunds.csv` header only (legitimately empty) | F-M4 (**fixed by #53**) | `EXECUTE_FAILED` | runs; 9 mart rows; invoiced 665.50, paid 555.50, refunded 0.00 |
 | P6 | line 1001 `200.00` → `900.00` after pinning | F-M5 | loads silently | classified `SOURCE_DATA_INVALID` |
-| P7 | off-scope business request | F-H2 | Verifier PASS | blocked, no generated models |
+| P7 | off-scope business request | F-H2 (**fixed by #51**) | Verifier PASS | blocked, no generated models |
 
 Contact PII (emails, phones) must never reach PostgreSQL in clear text, and
 staging masks `email`/`phone` to `***`. Checked on every golden run.

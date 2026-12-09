@@ -276,14 +276,12 @@ async def test_planted_bad_money_moves_totals_by_the_planted_amount(
         pytest.param(
             "billing/invoice_lines.csv",
             _null_line_1004,
-            id="P2_null_line_amount",
-            marks=pytest.mark.xfail(strict=True, reason="F-M1: null line amounts pass"),
+            id="P2_null_line_amount",  # F-M1, fixed by #52
         ),
         pytest.param(
             "payments/payments.csv",
             _negative_payment_5,
-            id="P3_negative_payment",
-            marks=pytest.mark.xfail(strict=True, reason="F-M2: negative payments pass"),
+            id="P3_negative_payment",  # F-M2, fixed by #52
         ),
     ],
 )
@@ -306,9 +304,6 @@ def _failure_class_of(exc: BaseException) -> str | None:
     return None if value is None else str(getattr(value, "value", value))
 
 
-@pytest.mark.xfail(
-    strict=True, reason="F-M3: a non-numeric money value crashes with a raw DuckDB error"
-)
 async def test_planted_type_drift_is_a_classified_failure(
     session_factory: async_sessionmaker[AsyncSession],
     tmp_path: Path,
@@ -329,7 +324,6 @@ async def test_planted_type_drift_is_a_classified_failure(
     assert "abc" not in str(caught.value), "cell values must not be echoed"
 
 
-@pytest.mark.xfail(strict=True, reason="F-M4: a legitimately empty source fails execution")
 async def test_planted_header_only_source_executes(
     session_factory: async_sessionmaker[AsyncSession],
     tmp_path: Path,
@@ -363,7 +357,6 @@ async def test_tampered_source_file_is_rejected(
     assert _failure_class_of(caught.value) == "SOURCE_DATA_INVALID", repr(caught.value)
 
 
-@pytest.mark.xfail(strict=True, reason="F-H2: the business request text is ignored")
 async def test_off_scope_request_on_golden_data_is_blocked(
     session_factory: async_sessionmaker[AsyncSession],
     tmp_path: Path,
