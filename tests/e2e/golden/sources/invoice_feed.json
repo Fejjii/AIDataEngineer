@@ -1,0 +1,10 @@
+[
+  {"INVOICE_ID": 201, "CUSTOMER_ID": 1, "CURRENCY": "EUR", "ISSUE_DATE": "2026-06-01", "TOTAL_AMOUNT": 120.00, "BILLING_EMAIL": "ada.example@acme.example", "NOTES": "Net 30"},
+  {"INVOICE_ID": 202, "CUSTOMER_ID": 2, "CURRENCY": "USD", "ISSUE_DATE": "2026-06-02", "TOTAL_AMOUNT": 80.00, "BILLING_EMAIL": "bo.sample@borealis.example", "NOTES": null},
+  {"INVOICE_ID": 203, "CUSTOMER_ID": 3, "CURRENCY": "GBP", "ISSUE_DATE": "2026-06-03", "TOTAL_AMOUNT": null, "BILLING_EMAIL": "ops@cobalt.example", "NOTES": "Amount pending"},
+  {"INVOICE_ID": 204, "CUSTOMER_ID": 1, "CURRENCY": "€", "ISSUE_DATE": "2026-06-04", "TOTAL_AMOUNT": "abc", "BILLING_EMAIL": "ada.example@acme.example", "NOTES": "Manual entry"},
+  {"INVOICE_ID": 205, "CUSTOMER_ID": 2, "CURRENCY": "USD", "ISSUE_DATE": "2026-06-05", "TOTAL_AMOUNT": 45.50, "BILLING_EMAIL": "bo.sample@borealis.example", "NOTES": "Call +1-555-0199 about this invoice"},
+  {"INVOICE_ID": 206, "CUSTOMER_ID": 3, "CURRENCY": "GBP", "ISSUE_DATE": "2026-06-06", "TOTAL_AMOUNT": 60.00, "BILLING_EMAIL": null, "NOTES": "Contact cy.placeholder@example.org"},
+  {"INVOICE_ID": 201, "CUSTOMER_ID": 1, "CURRENCY": "EUR", "ISSUE_DATE": "2026-06-01", "TOTAL_AMOUNT": 120.00, "BILLING_EMAIL": "ada.example@acme.example", "NOTES": "Net 30"},
+  {"INVOICE_ID": 207, "CUSTOMER_ID": 1, "CURRENCY": "EUR", "ISSUE_DATE": "not-a-date", "TOTAL_AMOUNT": 10.00, "BILLING_EMAIL": "ada.example@acme.example", "NOTES": "Backfill"}
+]

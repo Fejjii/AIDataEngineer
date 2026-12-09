@@ -118,6 +118,8 @@ markers = [
     "snowflake_live: live Snowflake tests skipped when credentials are absent",
     "dbt_offline: offline dbt Core + DuckDB tests; no Snowflake credentials",
     "dbt_live: live Snowflake dbt tests skipped when DEV credentials are absent",
+    "e2e_golden: end-to-end runs on the golden synthetic dataset in tests/e2e/golden",
+    "deepeval: opt-in LLM-judge evaluations; skipped unless a judge key is set",
 ]
 
 [tool.importlinter]
