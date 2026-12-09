@@ -2,7 +2,7 @@
 
 from __future__ import annotations
 
-from typing import Protocol
+from typing import Any, Protocol
 from uuid import UUID
 
 from aide.auth.context import TrustedAuthenticationContext
@@ -68,3 +68,27 @@ class ConsolePort(Protocol):
     async def run_page(self, run_id: UUID) -> object | None: ...
 
     async def export(self, run_id: UUID, name: str) -> ConsoleExport | None: ...
+
+
+class Text2SqlAnswer(Protocol):
+    """One generated SELECT and its validation evidence."""
+
+    @property
+    def question(self) -> str | None: ...
+
+    @property
+    def accepted(self) -> bool: ...
+
+    def model_dump(self, *, mode: str = "python") -> dict[str, Any]: ...
+
+
+class Text2SqlPort(Protocol):
+    """Question to validated read-only SELECT. Never executes SQL and never writes."""
+
+    @property
+    def llm_label(self) -> str: ...
+
+    @property
+    def max_question_chars(self) -> int: ...
+
+    async def ask(self, question: str) -> Text2SqlAnswer: ...
