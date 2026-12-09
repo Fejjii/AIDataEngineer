@@ -21,6 +21,8 @@ from sqlalchemy.ext.asyncio import AsyncSession, async_sessionmaker
 from aide.app.events import EventBus
 from aide.app.gateway import GatewayOutcome, GovernedToolGateway
 from aide.app.groups import (
+    REQUEST_OUT_OF_SCOPE,
+    check_request_scope,
     classify_schema_mismatch,
     interpret_customer_revenue_request,
     plan_interview_phase,
@@ -352,6 +354,13 @@ class InterviewSupervisor:
             started_at=_naive(now),
             extra={"human_intervention_count": 0},
         )
+        scope = check_request_scope(requirement_text)
+        result.extra["business_request"] = requirement_text
+        result.extra["request_scope"] = {"in_scope": scope.in_scope, "reason": scope.reason}
+        if not scope.in_scope:
+            result.blocked = True
+            result.block_reason = REQUEST_OUT_OF_SCOPE
+            return await self._finalize_status(result)
         result.requirement = interpret_customer_revenue_request(requirement_text)
         await self._store_artifact(
             result.workflow_id,

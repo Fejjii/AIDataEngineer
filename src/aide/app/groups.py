@@ -7,6 +7,10 @@ session, or gateway handles.
 
 from __future__ import annotations
 
+import re
+from dataclasses import dataclass
+from typing import Literal
+
 from aide.capabilities.io import (
     DiscoverAssetsOutput,
     ExcludedAsset,
@@ -17,10 +21,48 @@ from aide.capabilities.io import (
     SelectedAsset,
     SelectRelevantAssetsOutput,
 )
+from aide.domain.benchmark import INTERVIEW_REQUEST
 from aide.domain.failures import FailureClass
 from aide.domain.sql import AssetRef
 from aide.modelling.vantara import vantara_demo_requirement, vantara_selected_addresses
 from aide.repair.propose import classify_execute_failure
+
+RequestScopeReason = Literal["EMPTY_REQUEST", "OUT_OF_SCOPE"]
+REQUEST_OUT_OF_SCOPE = "REQUEST_OUT_OF_SCOPE"
+_WHITESPACE = re.compile(r"\s+")
+
+
+@dataclass(frozen=True, slots=True)
+class RequestScopeDecision:
+    """Deterministic decision on whether a request matches the locked scenario."""
+
+    in_scope: bool
+    reason: RequestScopeReason | None
+
+
+def _normalize_request(text: str) -> str:
+    return _WHITESPACE.sub(" ", text).strip().rstrip(".").strip().casefold()
+
+
+def _accepted_requests() -> frozenset[str]:
+    return frozenset(
+        _normalize_request(item) for item in (INTERVIEW_REQUEST, vantara_demo_requirement().goal)
+    )
+
+
+def check_request_scope(text: str) -> RequestScopeDecision:
+    """Accept only the locked customer-revenue request phrasings.
+
+    The Interview MVP builds exactly one locked data product. Any other request,
+    including the locked request with extra instructions appended, is out of scope
+    rather than silently replaced by the locked requirement.
+    """
+    normalized = _normalize_request(text)
+    if not normalized:
+        return RequestScopeDecision(in_scope=False, reason="EMPTY_REQUEST")
+    if normalized in _accepted_requests():
+        return RequestScopeDecision(in_scope=True, reason=None)
+    return RequestScopeDecision(in_scope=False, reason="OUT_OF_SCOPE")
 
 
 def interpret_customer_revenue_request(text: str) -> RequirementSpec:

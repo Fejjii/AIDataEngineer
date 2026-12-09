@@ -12,6 +12,7 @@ from synthetic.vantara.schema import (
     ColumnDef,
     invoice_columns_for_version,
 )
+from synthetic.vantara.validation import validate_source_csv
 
 from aide.domain.sql import AssetKind, AssetRef
 
@@ -193,9 +194,10 @@ def install_vantara_tables(conn: Any, version: str) -> None:
         ident = flattened_ident(address)
         columns = columns_for(address, version)
         col_sql = ", ".join(f'"{col.name}" {duckdb_type(col)}' for col in columns)
+        source = csv_path(address, version)
+        validate_source_csv(source, columns)
         conn.execute(f'DROP TABLE IF EXISTS "{ident}"')
         conn.execute(f'CREATE TABLE "{ident}" ({col_sql})')
-        source = csv_path(address, version)
         conn.execute(
             f"""
             COPY "{ident}" FROM ? (HEADER, DELIMITER ',', QUOTE '"', ESCAPE '"')
