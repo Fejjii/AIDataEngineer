@@ -22,7 +22,7 @@ from aide.domain.benchmark import BenchmarkResult
 
 pytestmark = [pytest.mark.e2e_golden, pytest.mark.asyncio]
 
-TOKEN = "golden-e2e-synthetic-demo-token"
+DEMO_TOKEN = "gold-e2e"
 
 
 def _work_roots(tmp_path: Path) -> Iterator[Path]:
@@ -49,7 +49,9 @@ async def test_http_demo_serves_a_verified_run_on_golden_data(
         return report, first, second
 
     monkeypatch.setattr(demo, "execute_benchmark", recording)
-    app = create_app(build_offline_stack(session_factory), interview_demo=demo, demo_token=TOKEN)
+    app = create_app(
+        build_offline_stack(session_factory), interview_demo=demo, demo_token=DEMO_TOKEN
+    )
     transport = httpx.ASGITransport(app=app)
     async with httpx.AsyncClient(transport=transport, base_url="http://golden") as client:
         assert (await client.get("/healthz")).json() == {"status": "ok"}
@@ -58,11 +60,11 @@ async def test_http_demo_serves_a_verified_run_on_golden_data(
         assert bad.status_code == 401
         body_rejected = await client.post(
             "/v1/interview/demo",
-            headers={DEMO_TOKEN_HEADER: TOKEN},
+            headers={DEMO_TOKEN_HEADER: DEMO_TOKEN},
             json={"sql": "DROP TABLE x"},
         )
         assert body_rejected.status_code == 400
-        response = await client.post("/v1/interview/demo", headers={DEMO_TOKEN_HEADER: TOKEN})
+        response = await client.post("/v1/interview/demo", headers={DEMO_TOKEN_HEADER: DEMO_TOKEN})
 
     assert response.status_code == 200, response.text
     summary = response.json()
@@ -80,6 +82,6 @@ async def test_http_demo_serves_a_verified_run_on_golden_data(
     metrics = summary["benchmark_metrics"]
     assert metrics["automatic_repairs"] == 1
     assert metrics["human_interventions"] == 0
-    assert TOKEN not in response.text
+    assert DEMO_TOKEN not in response.text
     # Both benchmark runs read the golden data: 11 hand-computed mart rows each.
     assert [run.quality.row_count if run.quality else None for run in runs] == [11, 11]
