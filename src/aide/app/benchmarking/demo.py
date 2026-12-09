@@ -13,7 +13,9 @@ def render_demo_report(
     result: InterviewResult,
     benchmark: BenchmarkResult | None = None,
 ) -> str:
-    request = result.requirement.goal if result.requirement else "customer revenue data product"
+    submitted = result.extra.get("business_request")
+    goal = result.requirement.goal if result.requirement else "not interpreted"
+    request = submitted if isinstance(submitted, str) else goal
     assets = (
         ", ".join(".".join(item.asset.address[1:]) for item in result.selection.selected)
         if result.selection
@@ -62,6 +64,7 @@ def render_demo_report(
         "Data Pilot AI — Interview MVP",
         "============================",
         f"Business request: {request}",
+        f"Locked scenario goal: {goal}",
         f"Estate understanding: {assets}",
         f"EstateContext digest: {context}",
         f"Generated models: {models}",

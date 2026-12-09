@@ -132,6 +132,14 @@ def _sources_yml(short: str) -> TransformationFile:
 
 _MONEY_NOT_NULL = "      - name: amount\n        tests:\n          - not_null\n"
 
+# Models whose tested column is not a single-column grain: plan rows keep SCD
+# validity history (one plan_code can have several rows), the mart grain is
+# (customer_sk, date_day, currency) and is checked at runtime by
+# mart_grain_unique, and fct_invoices is not built.
+_NON_UNIQUE_KEY_MODELS = frozenset(
+    {"stg_product__plans", "dim_plan", "mart_customer_revenue_daily", "fct_invoices"}
+)
+
 
 def _schema_yml() -> TransformationFile:
     models = []
@@ -169,13 +177,15 @@ def _schema_yml() -> TransformationFile:
         ),
         ("fct_invoices", "invoice_id", ""),
     ):
+        grain_tests = "          - not_null\n"
+        if name not in _NON_UNIQUE_KEY_MODELS:
+            grain_tests += "          - unique\n"
         models.append(
             f"""  - name: {name}
     columns:
       - name: {column}
         tests:
-          - not_null
-{extra}"""
+{grain_tests}{extra}"""
         )
     return _file("models/schema.yml", "version: 2\n\nmodels:\n" + "\n".join(models), "SCHEMA_YML")
 
