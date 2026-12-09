@@ -176,8 +176,10 @@ Composition of the counts that are easy to misread:
 - 36 governed operations and 36 policy evaluations come from the same dispatch
   population. Each governed dispatch records one policy evaluation. The pair shows that
   every dispatch was evaluated, not two independent measurements.
-- 23 tests are the generated dbt test count.
-- 25 quality checks include required model presence plus mart checks and reconciliations.
+- 25 tests are the generated dbt test count (CI run 38453510918 on `main`, 13 Oct 2026).
+  The recorded MVP004 run of 15 Sep 2026 had 23.
+- 33 quality checks include 21 required-model presence checks plus mart checks and
+  reconciliations (same CI run). The recorded MVP004 run had 25.
 
 The Independent Verifier runs on the drift-repair scenario. It does not run on the
 credentialed live Snowflake smoke.
