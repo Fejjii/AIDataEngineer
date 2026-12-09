@@ -91,6 +91,7 @@ def interview_live_smoke(
 
 async def _run_demo(url: str) -> dict[str, Any]:
     from aide.app.benchmarking.demo import render_demo_report, render_scorecard
+    from aide.app.benchmarking.readme_metrics import benchmark_json_metrics
     from aide.app.benchmarking.runner import run_offline_benchmark
     from aide.connectors.snowflake.live_probe import (
         HUMAN_ACTION,
@@ -120,6 +121,7 @@ async def _run_demo(url: str) -> dict[str, Any]:
         "live_smoke": report.live_smoke.value,
         "scenario_id": report.scenario_id,
         "workflow_ids": [str(item.workflow_id) for item in report.runs],
+        **benchmark_json_metrics(report),
     }
 
 

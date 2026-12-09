@@ -1,0 +1,13 @@
+{
+  "relevant_assets_analyzed": 10,
+  "models_generated": 21,
+  "governed_tool_operations": 36,
+  "policy_evaluations": 36,
+  "tests_executed": 25,
+  "quality_checks_executed": 33,
+  "detected_incidents": 1,
+  "automatic_repairs": 1,
+  "human_interventions": 0,
+  "evidence_completeness_pct": 100,
+  "benchmark_verdict": "PASS"
+}
