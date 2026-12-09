@@ -51,8 +51,13 @@ error.
   then rebase this PR. Both PRs call their check before any table is created.
 - **Mutated-fixture tests.** The new regression tests in PR-1, PR-3 and PR-4 redirect the
   fixture root to a mutated tmp copy. Once this PR is merged they must also monkeypatch
-  `manifest.PINNED_TINY_MANIFEST_SHA256` and the copied `manifest.json` hashes. The helper
-  `repin_fixture_tree(tiny_root)` in this PR does exactly that. Recommended order: PR-1, PR-3,
+  `manifest.PINNED_TINY_MANIFEST_SHA256` and the copied `manifest.json` hashes. The test-only
+  helper `repin_fixture_tree(tiny_root, monkeypatch)` in `tests/fixture_pinning.py` does exactly
+  that: it rewrites the copied manifest's per-CSV hashes, then monkeypatches the new manifest
+  digest into every module that holds a copy of the pin (`synthetic.vantara.integrity`,
+  `aide.connectors.snowflake.manifest`, `aide.app.supervisor` (the copy passed at the
+  `load_manifest_sources` call) and `aide.connectors.snowflake.live_probe`). Nothing under `src`
+  or `synthetic` references it. Recommended order: PR-1, PR-3,
   PR-4, then this PR, which adds `repin_fixture_tree` calls to those tests when it is rebased.
 - **Regenerating fixtures.** If the tiny fixtures are rebuilt (`aide demo build-fixtures`),
   `PINNED_TINY_MANIFEST_SHA256` must be updated in the same commit. That is the point of the

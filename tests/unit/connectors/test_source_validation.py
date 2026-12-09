@@ -9,6 +9,7 @@ from uuid import UUID
 import duckdb
 import pytest
 from synthetic.vantara.validation import SourceDataInvalidError
+from tests.fixture_pinning import repin_fixture_tree
 
 import aide.connectors.snowflake.manifest as manifest
 import aide.profiling.fixtures as fixtures
@@ -61,6 +62,7 @@ def redirected(tmp_path: Path, monkeypatch: pytest.MonkeyPatch) -> Path:
     package, tiny = copy_tiny(tmp_path)
     monkeypatch.setattr(fixtures, "TINY_FIXTURE_ROOT", tiny)
     monkeypatch.setattr(manifest, "PACKAGE_ROOT", package)
+    monkeypatch.setattr(manifest, "TINY_MANIFEST_PATH", tiny / "manifest.json")
     return tiny
 
 
@@ -78,16 +80,22 @@ def test_committed_fixtures_still_install_and_load(version: str) -> None:
     assert all(item.row_count > 0 for item in loaded)
 
 
-def test_zero_byte_csv_is_classified_on_install(redirected: Path) -> None:
+def test_zero_byte_csv_is_classified_on_install(
+    redirected: Path, monkeypatch: pytest.MonkeyPatch
+) -> None:
     zero_byte(redirected, "payments/refunds.csv")
+    repin_fixture_tree(redirected, monkeypatch)
     with pytest.raises(SourceDataInvalidError) as caught:
         install_vantara_tables(duckdb.connect(), "v1")
     assert caught.value.failure_class is FailureClass.SOURCE_DATA_INVALID
     assert "refunds.csv" in str(caught.value)
 
 
-def test_zero_byte_csv_is_classified_on_dev_load(redirected: Path) -> None:
+def test_zero_byte_csv_is_classified_on_dev_load(
+    redirected: Path, monkeypatch: pytest.MonkeyPatch
+) -> None:
     zero_byte(redirected, "payments/refunds.csv")
+    repin_fixture_tree(redirected, monkeypatch)
     with pytest.raises(SourceDataInvalidError) as caught:
         load_csvs_into_dev(
             duckdb.connect(),
@@ -99,8 +107,11 @@ def test_zero_byte_csv_is_classified_on_dev_load(redirected: Path) -> None:
     assert caught.value.failure_class is FailureClass.SOURCE_DATA_INVALID
 
 
-def test_bad_typed_value_is_classified_without_echoing_it(redirected: Path) -> None:
+def test_bad_typed_value_is_classified_without_echoing_it(
+    redirected: Path, monkeypatch: pytest.MonkeyPatch
+) -> None:
     bad_total_amount(redirected)
+    repin_fixture_tree(redirected, monkeypatch)
     with pytest.raises(SourceDataInvalidError) as caught:
         install_vantara_tables(duckdb.connect(), "v1")
     message = str(caught.value)
@@ -108,19 +119,23 @@ def test_bad_typed_value_is_classified_without_echoing_it(redirected: Path) -> N
     assert "abc" not in message
 
 
-def test_header_mismatch_is_classified(redirected: Path) -> None:
+def test_header_mismatch_is_classified(redirected: Path, monkeypatch: pytest.MonkeyPatch) -> None:
     for version in ("v1", "v2"):
         path = redirected / version / "csv" / "payments" / "payments.csv"
         text = path.read_text(encoding="utf-8")
         path.write_text(text.replace("PAID_AT", "PAID_ON", 1), encoding="utf-8")
+    repin_fixture_tree(redirected, monkeypatch)
     with pytest.raises(SourceDataInvalidError) as caught:
         install_vantara_tables(duckdb.connect(), "v1")
     assert "header" in str(caught.value)
 
 
 @pytest.mark.parametrize("flattened", [False, True])
-def test_header_only_source_loads_as_typed_empty_table(redirected: Path, flattened: bool) -> None:
+def test_header_only_source_loads_as_typed_empty_table(
+    redirected: Path, monkeypatch: pytest.MonkeyPatch, flattened: bool
+) -> None:
     header_only(redirected, "payments/payments.csv")
+    repin_fixture_tree(redirected, monkeypatch)
     conn = duckdb.connect()
     loaded = load_csvs_into_dev(
         conn,
