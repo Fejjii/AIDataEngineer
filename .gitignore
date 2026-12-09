@@ -49,6 +49,8 @@ service-account*.json
 
 # --- AI collaboration (generated / private / local) ---
 HANDOFF.md
+# The shared Claude Code / Codex handoff is tracked.
+!/docs/HANDOFF.md
 CHANGELOG_SESSION.md
 .ai/private/
 .ai/local/
