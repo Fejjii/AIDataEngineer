@@ -22,6 +22,7 @@ from aide.api.app import create_app
 from aide.app.benchmarking.service import SyntheticInterviewDemoService
 from aide.app.console.present import RunPage
 from aide.app.console.service import OperatorConsoleService
+from aide.app.console.snapshot import _MAX_TESTS
 from aide.app.events import EventBus
 from aide.app.sessions import LocalSessionService
 from aide.domain.benchmark import OPERATOR_BUSINESS_CORRECTNESS
@@ -270,7 +271,11 @@ def _assert_persisted_story(
         tests = workflow_snapshot["individual_tests"]
         assert isinstance(tests, list) and tests
         assert all(isinstance(item, dict) and item.get("status") == "pass" for item in tests)
-        assert workflow_snapshot["tests_executed"] == len(tests)
+        # The console snapshot lists at most _MAX_TESTS individual tests (display cap);
+        # tests_executed stays the true count.
+        executed = workflow_snapshot["tests_executed"]
+        assert isinstance(executed, int)
+        assert len(tests) == min(executed, _MAX_TESTS)
         assert panel.quality.tests_state == "present"
         assert panel.quality.tests_passed == panel.quality.tests_total
         quality = _body(artifacts, panel.workflow_id, "quality_results")
