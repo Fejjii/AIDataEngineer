@@ -7,6 +7,7 @@ from pathlib import Path
 import pytest
 from sqlalchemy.ext.asyncio import AsyncSession, async_sessionmaker
 from synthetic.vantara.validation import SourceDataInvalidError
+from tests.fixture_pinning import repin_fixture_tree
 from tests.unit.connectors.test_source_validation import copy_tiny, header_only, zero_byte
 
 import aide.connectors.dbt.fake as dbt_fake
@@ -21,6 +22,7 @@ def _redirect(monkeypatch: pytest.MonkeyPatch, package: Path, tiny: Path) -> Non
     monkeypatch.setattr(manifest, "PACKAGE_ROOT", package)
     monkeypatch.setattr(manifest, "TINY_MANIFEST_PATH", tiny / "manifest.json")
     monkeypatch.setattr(dbt_fake, "tiny_fixture_csv_root", lambda: tiny / "v1" / "csv")
+    repin_fixture_tree(tiny, monkeypatch)
 
 
 @pytest.mark.asyncio
