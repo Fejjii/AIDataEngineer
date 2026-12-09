@@ -4,34 +4,17 @@ from __future__ import annotations
 
 import asyncio
 import json
-import os
 import tempfile
 from pathlib import Path
 from typing import Any
 
 import typer
-from alembic import command
-from alembic.config import Config
 
 from aide.app.runtime import session_factory_from_url
+from aide.cli.database import database_errors, database_url, migrate
 from aide.domain.benchmark import LiveSmokeStatus
 
 interview_app = typer.Typer(help="Interview MVP demo and benchmark commands")
-
-
-def _database_url() -> str:
-    return os.environ.get(
-        "AIDE_DATABASE_URL",
-        os.environ.get(
-            "AIDE_TEST_DATABASE_URL", "postgresql+psycopg://ubuntu@127.0.0.1:5432/aide_dev"
-        ),
-    )
-
-
-def _migrate(url: str) -> None:
-    config = Config("alembic.ini")
-    config.set_main_option("sqlalchemy.url", url)
-    command.upgrade(config, "head")
 
 
 @interview_app.command("demo")
@@ -39,9 +22,10 @@ def interview_demo(
     json_output: bool = typer.Option(False, "--json/--no-json"),
 ) -> None:
     """Run the offline Interview MVP twice and print a recruiter-ready report."""
-    url = _database_url()
-    _migrate(url)
-    payload = asyncio.run(_run_demo(url))
+    url = database_url()
+    with database_errors():
+        migrate(url)
+        payload = asyncio.run(_run_demo(url))
     if json_output:
         typer.echo(json.dumps(payload, indent=2, sort_keys=True))
     else:
@@ -55,9 +39,10 @@ def interview_benchmark(
     json_output: bool = typer.Option(False, "--json/--no-json"),
 ) -> None:
     """Run the offline Interview MVP twice and assert deterministic equivalence."""
-    url = _database_url()
-    _migrate(url)
-    payload = asyncio.run(_run_demo(url))
+    url = database_url()
+    with database_errors():
+        migrate(url)
+        payload = asyncio.run(_run_demo(url))
     if json_output:
         typer.echo(json.dumps(payload, indent=2, sort_keys=True))
     else:
@@ -73,7 +58,8 @@ def interview_live_smoke(
     json_output: bool = typer.Option(True, "--json/--no-json"),
 ) -> None:
     """Credential-gated grant metadata probe plus governed live Interview path."""
-    payload = asyncio.run(_run_live())
+    with database_errors():
+        payload = asyncio.run(_run_live())
     if json_output:
         typer.echo(json.dumps(payload, indent=2, sort_keys=True))
     else:
@@ -98,18 +84,18 @@ async def _run_demo(url: str) -> dict[str, Any]:
     )
     from aide.domain.benchmark import INTERVIEW_REQUEST
 
-    work_root = Path(tempfile.mkdtemp(prefix="aide-interview-"))
     factory = session_factory_from_url(url)
     missing = missing_live_secret_names()
     live_status = LiveSmokeStatus.CREDENTIAL_GATED if missing else LiveSmokeStatus.NOT_RUN
     live_detail = HUMAN_ACTION if missing else ""
-    report, first, _second = await run_offline_benchmark(
-        factory,
-        work_root,
-        requirement=INTERVIEW_REQUEST,
-        live_smoke=live_status,
-        live_smoke_detail=live_detail,
-    )
+    with tempfile.TemporaryDirectory(prefix="aide-interview-") as work_dir:
+        report, first, _second = await run_offline_benchmark(
+            factory,
+            Path(work_dir),
+            requirement=INTERVIEW_REQUEST,
+            live_smoke=live_status,
+            live_smoke_detail=live_detail,
+        )
     return {
         "report": render_demo_report(first, report),
         "scorecard": render_scorecard(report),
@@ -130,11 +116,11 @@ async def _run_live() -> dict[str, Any]:
     if missing_live_secret_names():
         report = await run_credentialed_live_interview_smoke()
         return report.model_dump(mode="json")
-    url = _database_url()
-    _migrate(url)
-    work_root = Path(tempfile.mkdtemp(prefix="aide-interview-live-"))
+    url = database_url()
+    migrate(url)
     factory = session_factory_from_url(url)
-    report = await run_credentialed_live_interview_smoke(factory, work_root=work_root)
+    with tempfile.TemporaryDirectory(prefix="aide-interview-live-") as work_dir:
+        report = await run_credentialed_live_interview_smoke(factory, work_root=Path(work_dir))
     return report.model_dump(mode="json")
 
 
