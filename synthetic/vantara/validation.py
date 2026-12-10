@@ -7,6 +7,7 @@ a message that names the file, column and row only. Cell values are never echoed
 from __future__ import annotations
 
 import csv
+import re
 from collections.abc import Callable, Sequence
 from datetime import date, datetime
 from pathlib import Path
@@ -43,13 +44,33 @@ def _parse_boolean(value: str) -> object:
     return value
 
 
+# Extended ISO 8601 only. Python's fromisoformat also accepts the basic form (20250326,
+# 20260109T162117), which DuckDB then rejects with an error that echoes the CSV line.
+_ISO_DATE_RE = re.compile(r"\d{4}-\d{2}-\d{2}")
+_ISO_TIMESTAMP_RE = re.compile(
+    r"\d{4}-\d{2}-\d{2}(?:[T ]\d{2}:\d{2}(?::\d{2}(?:\.\d{1,9})?)?(?:Z|[+-]\d{2}:\d{2})?)?"
+)
+
+
+def _parse_date(value: str) -> object:
+    if not _ISO_DATE_RE.fullmatch(value.strip()):
+        raise ValueError("not an extended ISO date")
+    return date.fromisoformat(value.strip())
+
+
+def _parse_timestamp(value: str) -> object:
+    if not _ISO_TIMESTAMP_RE.fullmatch(value.strip()):
+        raise ValueError("not an extended ISO timestamp")
+    return datetime.fromisoformat(value.strip())
+
+
 _PARSERS: dict[str, Callable[[str], object]] = {
     "DOUBLE": float,
     "INTEGER": int,
     "BIGINT": int,
     "BOOLEAN": _parse_boolean,
-    "DATE": date.fromisoformat,
-    "TIMESTAMP": datetime.fromisoformat,
+    "DATE": _parse_date,
+    "TIMESTAMP": _parse_timestamp,
 }
 
 

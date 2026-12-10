@@ -133,3 +133,54 @@ def test_header_only_source_loads_as_typed_empty_table(redirected: Path, flatten
     target = workflow_source_address(WORKFLOW, PAYMENTS)
     ident = f'"{flattened_ident(target)}"' if flattened else f'"{target[1]}"."{target[2]}"'
     conn.execute(f"SELECT timezone('UTC', PAID_AT), AMOUNT + 0 FROM {ident}").fetchall()
+
+
+def set_cell(tiny: Path, relative: str, column: str, value: str) -> str:
+    """Set ``column`` on the first data row of ``relative`` (both versions); return that row."""
+    row_text = ""
+    for version in ("v1", "v2"):
+        path = tiny / version / "csv" / relative
+        lines = path.read_text(encoding="utf-8").splitlines(keepends=True)
+        index = lines[0].rstrip("\n").split(",").index(column)
+        cells = lines[1].rstrip("\n").split(",")
+        cells[index] = value
+        row_text = ",".join(cells)
+        lines[1] = row_text + "\n"
+        path.write_text("".join(lines), encoding="utf-8")
+    return row_text
+
+
+@pytest.mark.parametrize(
+    ("relative", "column", "value"),
+    [
+        ("billing/invoice_lines.csv", "SERVICE_PERIOD_START", "20250326"),
+        ("billing/invoice_lines.csv", "_EXTRACT_DATE", "20260701"),
+        ("payments/payments.csv", "PAID_AT", "20260109T162117"),
+    ],
+    ids=["compact_date", "compact_extract_date", "compact_timestamp"],
+)
+@pytest.mark.parametrize("loader", ["install", "dev_load"])
+def test_compact_dates_fail_validation_without_echoing_the_line(
+    redirected: Path, relative: str, column: str, value: str, loader: str
+) -> None:
+    # Griller round 1 on #53: Python accepts 20250326 as an ISO date, DuckDB then fails
+    # the COPY with a raw error that echoes the CSV line.
+    row_text = set_cell(redirected, relative, column, value)
+    table = "INVOICE_LINES" if relative.startswith("billing") else "PAYMENTS"
+    schema = "BILLING" if relative.startswith("billing") else "PAYMENTS"
+    with pytest.raises(SourceDataInvalidError) as caught:
+        if loader == "install":
+            install_vantara_tables(duckdb.connect(), "v1")
+        else:
+            load_csvs_into_dev(
+                duckdb.connect(),
+                workflow_id=WORKFLOW,
+                version="v1",
+                selected=(("VANTARA_RAW", schema, table),),
+                flattened=False,
+            )
+    message = str(caught.value)
+    assert caught.value.failure_class is FailureClass.SOURCE_DATA_INVALID
+    assert column in message
+    assert value not in message
+    assert row_text not in message

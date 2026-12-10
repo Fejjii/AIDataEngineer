@@ -122,3 +122,39 @@ def test_duplicate_invoice_headers_fail_grain_gates(version: str, tmp_path: Path
     assert quality["__all__"] is False
     assert quality["fct_invoice_line_grain_unique"] is False
     assert quality["invoice_line_total_matches_source_lines"] is False
+
+
+def drop_invoice_headers(tiny_root: Path, destination: Path, *, count: int) -> Path:
+    """Copy the tiny fixture tree and delete ``count`` invoice headers that have lines."""
+    shutil.copytree(tiny_root, destination)
+    for version in ("v1", "v2"):
+        csv_root = destination / version / "csv" / "billing"
+        lines = (csv_root / "invoice_lines.csv").read_text(encoding="utf-8").splitlines()
+        line_header = lines[0].split(",")
+        with_lines = {row.split(",")[line_header.index("INVOICE_ID")] for row in lines[1:]}
+        invoices = csv_root / "invoices.csv"
+        rows = invoices.read_text(encoding="utf-8").splitlines(keepends=True)
+        id_index = rows[0].rstrip("\n").split(",").index("INVOICE_ID")
+        dropped: set[str] = set()
+        kept = [rows[0]]
+        for row in rows[1:]:
+            invoice_id = row.rstrip("\n").split(",")[id_index]
+            if len(dropped) < count and invoice_id in with_lines:
+                dropped.add(invoice_id)
+                continue
+            kept.append(row)
+        assert len(dropped) == count, "fixture has too few invoices with lines"
+        invoices.write_text("".join(kept), encoding="utf-8")
+    return destination
+
+
+@pytest.mark.parametrize("version", ["v1", "v2"])
+def test_lines_without_an_invoice_header_fail_the_revenue_check(
+    version: str, tmp_path: Path
+) -> None:
+    # Griller round 1 on #50: orphan lines must not drop out of both sides silently.
+    root = drop_invoice_headers(TINY, tmp_path / "tiny", count=3)
+    conn = _build(version, "UTC", fixture_root=root)
+    quality = _quality(conn)
+    assert quality["invoice_line_total_matches_source_lines"] is False
+    assert quality["__all__"] is False

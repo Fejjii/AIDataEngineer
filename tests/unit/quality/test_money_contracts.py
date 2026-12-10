@@ -167,3 +167,57 @@ def test_business_oracle_is_null_safe(tmp_path: Path) -> None:
     assert control.null_amount_rows == 0
     invoiced = sum(item.invoiced_amount for item in expectation.currency_totals)
     assert invoiced < sum(item.invoiced_amount for item in control.currency_totals)
+
+
+def add_refunds(tiny_root: Path, destination: Path, *, fractions: tuple[float, ...]) -> Path:
+    """Copy the tiny fixture tree and refund the first payment ``fractions`` of its amount.
+
+    Each fraction becomes one extra refund row on that payment, so ``(0.6, 0.6)`` is two
+    partial refunds, each within the payment, that together exceed it.
+    """
+    shutil.copytree(tiny_root, destination)
+    for version in ("v1", "v2"):
+        csv_root = destination / version / "csv" / "payments"
+        with (csv_root / "payments.csv").open(encoding="utf-8", newline="") as handle:
+            payment = next(csv.DictReader(handle))
+        refunds_path = csv_root / "refunds.csv"
+        with refunds_path.open(encoding="utf-8", newline="") as handle:
+            reader = csv.DictReader(handle)
+            fields = list(reader.fieldnames or ())
+            rows = list(reader)
+        next_id = max(int(row["REFUND_ID"]) for row in rows) + 1
+        for offset, fraction in enumerate(fractions):
+            extra = dict(rows[0])
+            extra["REFUND_ID"] = str(next_id + offset)
+            extra["PAYMENT_ID"] = payment["PAYMENT_ID"]
+            extra["AMOUNT"] = f"{float(payment['AMOUNT']) * fraction:.2f}"
+            rows.append(extra)
+        with refunds_path.open("w", encoding="utf-8", newline="") as handle:
+            writer = csv.DictWriter(handle, fieldnames=fields, lineterminator="\n")
+            writer.writeheader()
+            writer.writerows(rows)
+    return destination
+
+
+@pytest.mark.parametrize("version", ["v1", "v2"])
+def test_single_refund_above_its_payment_fails(version: str, tmp_path: Path) -> None:
+    # Griller round 1 on #52: the refund-within-payment check had no failing-case test.
+    root = add_refunds(TINY, tmp_path / "tiny", fractions=(1.5,))
+    quality = _quality(_build(version, "UTC", fixture_root=root))
+    assert quality["refunds_within_payment"] is False
+    assert quality["__all__"] is False
+
+
+@pytest.mark.parametrize("version", ["v1", "v2"])
+def test_partial_refunds_summing_above_their_payment_fail(version: str, tmp_path: Path) -> None:
+    root = add_refunds(TINY, tmp_path / "tiny", fractions=(0.6, 0.6))
+    quality = _quality(_build(version, "UTC", fixture_root=root))
+    assert quality["refunds_within_payment"] is False
+    assert quality["__all__"] is False
+
+
+@pytest.mark.parametrize("version", ["v1", "v2"])
+def test_partial_refunds_within_their_payment_pass(version: str, tmp_path: Path) -> None:
+    root = add_refunds(TINY, tmp_path / "tiny", fractions=(0.1, 0.1))
+    quality = _quality(_build(version, "UTC", fixture_root=root))
+    assert quality["refunds_within_payment"] is True
