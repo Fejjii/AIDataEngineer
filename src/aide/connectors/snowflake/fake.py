@@ -3,6 +3,7 @@
 from __future__ import annotations
 
 from datetime import UTC, datetime
+from time import monotonic
 from typing import Any, TypeVar, cast
 from uuid import UUID, uuid4
 
@@ -75,6 +76,7 @@ from aide.connectors.snowflake.health import health_snapshot
 from aide.connectors.snowflake.masking import (
     column_is_sensitive,
     infer_semantic,
+    mask_profile_bound,
     mask_row,
     mask_value,
 )
@@ -83,10 +85,16 @@ from aide.connectors.snowflake.namespace import (
     require_dev_namespace,
     workflow_short_id,
 )
+from aide.connectors.snowflake.profile_keys import (
+    exact_candidate_key,
+    is_near_key,
+    profile_row_limit,
+)
 from aide.connectors.snowflake.query_tags import parse_query_tag
 from aide.connectors.snowflake.specs import FAKE_SNOWFLAKE_DEV, FAKE_SNOWFLAKE_RO
 from aide.domain.artifacts import ArtifactProvenance, ExecutionMode
 from aide.domain.failures import FailureClass
+from aide.domain.pii import redact_pii_text
 from aide.domain.sql import AssetKind, AssetRef
 
 T = TypeVar("T", bound=BaseModel)
@@ -313,20 +321,61 @@ class FakeSnowflakeConnector:
         self, payload: ProfileDatasetInput, context: CallContext
     ) -> ProfileDatasetOutput:
         self._prepare("profile_dataset", context, read=True)
+        started = monotonic()
         asset = require_asset_allowed(self.spec, payload.asset)
         match = self._require_asset(asset)
         database, schema, table, columns = self._apply_rename_match(match)
         selected = payload.columns or tuple(name for name, _dtype, _null in columns)
         ident = _table_ident(database, schema, table)
         row_count = self._row_count(database, schema, table)
+        profiled_rows = profile_row_limit(row_count, payload.budget, payload.sample_fraction)
+        sampled = profiled_rows < row_count
+        source = f'"{ident}"'
+        if sampled:
+            # Deterministic sample, materialised once so every column sees the same rows.
+            source = f'"__aide_profile_sample_{uuid4().hex}"'
+            self._duck(
+                f'CREATE TEMP TABLE {source} AS SELECT * FROM "{ident}" '
+                f"USING SAMPLE reservoir({profiled_rows} ROWS) REPEATABLE (42)"
+            )
+        try:
+            profile_columns, candidate_keys, duplicate_groups = self._profile_columns(
+                source, columns, selected, profiled_rows, sampled, payload, started
+            )
+        finally:
+            if sampled:
+                self._duck(f"DROP TABLE IF EXISTS {source}")
+        output = ProfileDatasetOutput(
+            asset=asset,
+            row_count=row_count,
+            sampled=sampled,
+            columns=tuple(profile_columns),
+            candidate_keys=tuple(candidate_keys),
+            duplicate_groups_estimate=duplicate_groups,
+            profile_id=uuid4(),
+        )
+        self._profiles[str(output.profile_id)] = output
+        return self._finish("profile_dataset", context, output)
+
+    def _profile_columns(
+        self,
+        source: str,
+        columns: tuple[tuple[str, str, bool], ...],
+        selected: tuple[str, ...],
+        profiled_rows: int,
+        sampled: bool,
+        payload: ProfileDatasetInput,
+        started: float,
+    ) -> tuple[list[ProfileColumn], list[CandidateKey], int]:
         profile_columns: list[ProfileColumn] = []
         candidate_keys: list[CandidateKey] = []
+        duplicate_groups = 0
         for name, dtype, _nullable in columns:
             if name not in selected:
                 continue
             stats = self._duck(
                 f'SELECT COUNT(*) - COUNT("{name}"), COUNT(DISTINCT "{name}"), '
-                f'MIN("{name}"), MAX("{name}") FROM "{ident}"'
+                f'MIN("{name}"), MAX("{name}") FROM {source}'
             ).fetchone()
             null_count = int(stats[0]) if stats is not None else 0
             distinct_count = int(stats[1]) if stats is not None else 0
@@ -334,19 +383,19 @@ class FakeSnowflakeConnector:
             max_value = _jsonable(stats[3]) if stats is not None else None
             mean_value = None
             if dtype == "NUMBER":
-                mean_row = self._duck(f'SELECT AVG("{name}") FROM "{ident}"').fetchone()
+                mean_row = self._duck(f'SELECT AVG("{name}") FROM {source}').fetchone()
                 mean_value = float(mean_row[0]) if mean_row and mean_row[0] is not None else None
-            ratio_den = max(row_count, 1)
+            ratio_den = max(profiled_rows, 1)
             top_rows = self._duck(
-                f'SELECT "{name}", COUNT(*) AS c FROM "{ident}" '
-                f'WHERE "{name}" IS NOT NULL GROUP BY 1 ORDER BY c DESC LIMIT {payload.top_k}'
+                f'SELECT "{name}", COUNT(*) AS c FROM {source} '
+                f'WHERE "{name}" IS NOT NULL GROUP BY 1 ORDER BY c DESC, 1 LIMIT {payload.top_k}'
             ).fetchall()
             sensitive = column_is_sensitive(name)
             top_values = tuple(
                 TopValue(
                     value_masked=mask_value(item[0])
                     if sensitive
-                    else (None if item[0] is None else str(item[0])),
+                    else (None if item[0] is None else redact_pii_text(str(item[0]))),
                     count=int(item[1]),
                 )
                 for item in top_rows
@@ -357,26 +406,36 @@ class FakeSnowflakeConnector:
                     name=name,
                     null_ratio=null_count / ratio_den,
                     distinct_ratio=uniqueness,
-                    min=min_value,
-                    max=max_value,
+                    min=mask_profile_bound(min_value, sensitive=sensitive),
+                    max=mask_profile_bound(max_value, sensitive=sensitive),
                     mean=mean_value,
                     top_values=top_values,
                     inferred_semantic=infer_semantic(name, dtype),  # type: ignore[arg-type]
                 )
             )
-            if uniqueness >= 0.99 and null_count == 0:
-                candidate_keys.append(CandidateKey(columns=(name,), uniqueness_ratio=uniqueness))
-        output = ProfileDatasetOutput(
-            asset=asset,
-            row_count=row_count,
-            sampled=payload.sample_fraction is not None and payload.sample_fraction < 1,
-            columns=tuple(profile_columns),
-            candidate_keys=tuple(candidate_keys),
-            duplicate_groups_estimate=0,
-            profile_id=uuid4(),
-        )
-        self._profiles[str(output.profile_id)] = output
-        return self._finish("profile_dataset", context, output)
+            key = exact_candidate_key(
+                name,
+                rows=profiled_rows,
+                null_count=null_count,
+                distinct_count=distinct_count,
+                sampled=sampled,
+            )
+            if key is not None:
+                candidate_keys.append(key)
+            elif is_near_key(
+                rows=profiled_rows, null_count=null_count, distinct_count=distinct_count
+            ):
+                groups = self._duck(
+                    f'SELECT COUNT(*) FROM (SELECT "{name}" FROM {source} '
+                    f"GROUP BY 1 HAVING COUNT(*) > 1)"
+                ).fetchone()
+                duplicate_groups = max(duplicate_groups, int(groups[0]) if groups else 0)
+            if monotonic() - started > payload.budget.max_seconds:
+                raise FakeSnowflakeError(
+                    FailureClass.RESOURCE_LIMIT,
+                    f"profile_dataset exceeded max_seconds={payload.budget.max_seconds}",
+                )
+        return profile_columns, candidate_keys, duplicate_groups
 
     async def sample_dataset(
         self, payload: SampleDatasetInput, context: CallContext
