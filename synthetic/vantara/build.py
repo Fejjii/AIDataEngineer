@@ -65,7 +65,10 @@ def build_fixtures(
         duckdb_hashes=duckdb_hashes,
         build_seconds=elapsed,
     )
-    expected_dir = write_expected_files(metadata, config, PACKAGE_ROOT)
+    # Only the default build refreshes the committed expected/ files; an explicit
+    # output_root keeps every write under that root.
+    expected_root = PACKAGE_ROOT if output_root is None else config.output_root
+    expected_dir = write_expected_files(metadata, config, expected_root)
 
     manifest_path = config.output_root / "manifest.json"
     manifest_path.write_text(

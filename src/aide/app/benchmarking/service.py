@@ -31,9 +31,7 @@ class SyntheticInterviewDemoService:
     ) -> None:
         self._factory = session_factory
         self._active = False
-        self._work_root_factory = work_root_factory or (
-            lambda: Path(tempfile.mkdtemp(prefix="aide-interview-demo-"))
-        )
+        self._work_root_factory = work_root_factory
 
     def try_begin(self) -> bool:
         """Reserve the single scenario runner. Synchronous so two requests cannot both pass."""
@@ -48,7 +46,15 @@ class SyntheticInterviewDemoService:
     async def execute_benchmark(
         self,
     ) -> tuple[BenchmarkResult, InterviewResult, InterviewResult]:
-        work_root = self._work_root_factory()
+        if self._work_root_factory is not None:
+            return await self._run_benchmark(self._work_root_factory())
+        # Results are persisted to the control plane; the DuckDB/dbt work tree is scratch.
+        with tempfile.TemporaryDirectory(prefix="aide-interview-demo-") as work_dir:
+            return await self._run_benchmark(Path(work_dir))
+
+    async def _run_benchmark(
+        self, work_root: Path
+    ) -> tuple[BenchmarkResult, InterviewResult, InterviewResult]:
         return await run_offline_benchmark(
             self._factory,
             work_root,

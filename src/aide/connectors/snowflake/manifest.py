@@ -12,6 +12,13 @@ from typing import Any
 from uuid import UUID
 
 from synthetic.vantara.config import PACKAGE_ROOT
+from synthetic.vantara.integrity import (
+    PINNED_TINY_MANIFEST_SHA256,
+    FixtureIntegrityError,
+    verify_pinned_csv,
+)
+from synthetic.vantara.schema import TABLES, ColumnDef, invoice_columns_for_version
+from synthetic.vantara.validation import validate_source_csv
 
 from aide.capabilities.io import LoadedSourceTable
 from aide.connectors.snowflake.namespace import (
@@ -37,6 +44,11 @@ def verify_pinned_manifest(expected_sha256: str) -> str:
     return digest
 
 
+def verify_fixture_csv(path: Path, version: str) -> None:
+    """Check one tiny-fixture CSV against the pinned manifest's per-file SHA-256."""
+    verify_pinned_csv(path, version, manifest_path=TINY_MANIFEST_PATH)
+
+
 def csv_path_for(address: tuple[str, str, str], version: str) -> Path:
     return (
         PACKAGE_ROOT
@@ -60,6 +72,26 @@ def flattened_ident(address: tuple[str, ...]) -> str:
     return ".".join(part.upper() for part in address)
 
 
+def declared_columns(address: tuple[str, str, str], version: str) -> tuple[ColumnDef, ...]:
+    key = f"{address[1].lower()}.{address[2].lower()}"
+    if key == "billing.invoices":
+        return invoice_columns_for_version(version)
+    return TABLES[key].columns
+
+
+def _empty_table_sql(columns: tuple[ColumnDef, ...]) -> str:
+    # Mirror what read_csv_auto infers for the committed ISO-8601 "+00:00" values so
+    # an empty source binds exactly like a populated one in the generated models.
+    def sql_type(column: ColumnDef) -> str:
+        if column.duckdb_type == "TIMESTAMP":
+            return "TIMESTAMPTZ"
+        if column.duckdb_type == "UUID" or column.duckdb_type.startswith("VARCHAR"):
+            return "VARCHAR"
+        return column.duckdb_type
+
+    return ", ".join(f'"{column.name}" {sql_type(column)}' for column in columns)
+
+
 def schema_sha256(columns: tuple[str, ...]) -> str:
     payload = ",".join(columns).encode("utf-8")
     return hashlib.sha256(payload).hexdigest()
@@ -78,9 +110,6 @@ def load_csvs_into_dev(
         raise ValueError("fixture version must be v1 or v2")
     loaded: list[LoadedSourceTable] = []
     for source in selected:
-        if source[0].upper() == _UNSAFE_RAW:
-            # Fixture identity only; the file is local. Reject any SQL against RAW.
-            pass
         target = workflow_source_address(workflow_id, source)
         require_dev_namespace(
             AssetRef(
@@ -94,26 +123,24 @@ def load_csvs_into_dev(
         csv_file = csv_path_for(source, version)
         if not csv_file.is_file():
             raise FileNotFoundError(f"pinned fixture CSV missing: {csv_file}")
-        header = csv_file.read_text(encoding="utf-8").splitlines()[0]
-        columns = tuple(part.strip() for part in header.split(","))
+        verify_fixture_csv(csv_file, version)
+        declared = declared_columns(source, version)
+        data_rows = validate_source_csv(csv_file, declared)
+        columns = tuple(column.name for column in declared)
         if flattened:
-            ident = flattened_ident(target)
-            conn.execute(f'DROP TABLE IF EXISTS "{ident}"')
-            conn.execute(
-                f'CREATE TABLE "{ident}" AS SELECT * FROM read_csv_auto(?, HEADER=TRUE)',
-                [str(csv_file.resolve())],
-            )
-            count_row = conn.execute(f'SELECT COUNT(*) FROM "{ident}"').fetchone()
+            ident = f'"{flattened_ident(target)}"'
         else:
-            schema = target[1]
-            table = target[2]
-            conn.execute(f'CREATE SCHEMA IF NOT EXISTS "{schema}"')
-            conn.execute(f'DROP TABLE IF EXISTS "{schema}"."{table}"')
+            conn.execute(f'CREATE SCHEMA IF NOT EXISTS "{target[1]}"')
+            ident = f'"{target[1]}"."{target[2]}"'
+        conn.execute(f"DROP TABLE IF EXISTS {ident}")
+        if data_rows == 0:
+            conn.execute(f"CREATE TABLE {ident} ({_empty_table_sql(declared)})")
+        else:
             conn.execute(
-                f'CREATE TABLE "{schema}"."{table}" AS SELECT * FROM read_csv_auto(?, HEADER=TRUE)',
+                f"CREATE TABLE {ident} AS SELECT * FROM read_csv_auto(?, HEADER=TRUE)",
                 [str(csv_file.resolve())],
             )
-            count_row = conn.execute(f'SELECT COUNT(*) FROM "{schema}"."{table}"').fetchone()
+        count_row = conn.execute(f"SELECT COUNT(*) FROM {ident}").fetchone()
         row_count = int(count_row[0]) if count_row is not None else 0
         loaded.append(
             LoadedSourceTable(
@@ -124,6 +151,16 @@ def load_csvs_into_dev(
             )
         )
     return tuple(loaded)
+
+
+__all__ = [
+    "PINNED_TINY_MANIFEST_SHA256",
+    "FixtureIntegrityError",
+    "load_csvs_into_dev",
+    "tiny_manifest_digest",
+    "verify_fixture_csv",
+    "verify_pinned_manifest",
+]
 
 
 def reject_raw_sql(sql: str) -> None:
