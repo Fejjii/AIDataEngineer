@@ -3,12 +3,13 @@
 from __future__ import annotations
 
 import shutil
+from dataclasses import dataclass
 from pathlib import Path
 from uuid import UUID
 
 import duckdb
 import pytest
-from synthetic.vantara.validation import SourceDataInvalidError
+from synthetic.vantara.validation import SourceDataInvalidError, validate_source_csv
 from tests.fixture_pinning import repin_fixture_tree
 
 import aide.connectors.snowflake.manifest as manifest
@@ -205,3 +206,62 @@ def test_compact_dates_fail_validation_without_echoing_the_line(
     assert column in message
     assert value not in message
     assert row_text not in message
+
+
+# Griller round-2 follow-up: Python's float() and int() accept nan, inf, 1e400 (overflows to
+# inf) and 1_000, none of which is a real number in a source CSV.
+@dataclass(frozen=True)
+class _Declared:
+    name: str
+    duckdb_type: str
+
+
+def _one_column_csv(tmp_path: Path, value: str) -> Path:
+    path = tmp_path / "amounts.csv"
+    path.write_text(f"AMOUNT\n{value}\n", encoding="utf-8")
+    return path
+
+
+@pytest.mark.parametrize(
+    ("duckdb_type", "value"),
+    [
+        ("DOUBLE", "nan"),
+        ("DOUBLE", "NaN"),
+        ("DOUBLE", "inf"),
+        ("DOUBLE", "-Infinity"),
+        ("DOUBLE", "1e400"),
+        ("DOUBLE", "1_000"),
+        ("DOUBLE", "1_000.50"),
+        ("INTEGER", "1_000"),
+        ("BIGINT", "1_000"),
+        ("INTEGER", "nan"),
+    ],
+)
+def test_non_finite_and_underscored_numbers_fail_validation(
+    tmp_path: Path, duckdb_type: str, value: str
+) -> None:
+    path = _one_column_csv(tmp_path, value)
+    with pytest.raises(SourceDataInvalidError) as caught:
+        validate_source_csv(path, [_Declared("AMOUNT", duckdb_type)])
+    message = str(caught.value)
+    assert caught.value.failure_class is FailureClass.SOURCE_DATA_INVALID
+    assert "column AMOUNT row 2" in message
+    assert value not in message
+
+
+@pytest.mark.parametrize(
+    ("duckdb_type", "value"),
+    [
+        ("DOUBLE", "12.50"),
+        ("DOUBLE", "-3"),
+        ("DOUBLE", "0.0"),
+        ("DOUBLE", "1e3"),
+        ("DOUBLE", "-2.5E-4"),
+        ("INTEGER", "42"),
+        ("INTEGER", "-7"),
+        ("BIGINT", "9007199254740993"),
+    ],
+)
+def test_plain_numbers_still_pass_validation(tmp_path: Path, duckdb_type: str, value: str) -> None:
+    path = _one_column_csv(tmp_path, value)
+    assert validate_source_csv(path, [_Declared("AMOUNT", duckdb_type)]) == 1

@@ -3,17 +3,28 @@
 from __future__ import annotations
 
 from typing import Any
+from uuid import UUID
 
 import pytest
 from tests.connectors.contract.conftest import make_context
 
-from aide.capabilities.io import Budget, ProfileColumn, ProfileDatasetInput, TopValue
+from aide.capabilities.io import (
+    Budget,
+    ColumnSpec,
+    DescribeAssetOutput,
+    ProfileColumn,
+    ProfileDatasetInput,
+    TopValue,
+)
+from aide.connectors.base.v1_instances import SNOWFLAKE_RO
 from aide.connectors.snowflake import fake as fake_module
 from aide.connectors.snowflake import masking as connector_masking
 from aide.connectors.snowflake.errors import SnowflakeMappedError
 from aide.connectors.snowflake.fake import FakeSnowflakeConnector
+from aide.connectors.snowflake.real import RealSnowflakeConnector
 from aide.connectors.snowflake.specs import FAKE_SNOWFLAKE_RO
 from aide.domain.failures import FailureClass
+from aide.domain.pii import iban_checksum_ok, redact_pii_text
 from aide.domain.sql import AssetKind, AssetRef
 from aide.profiling import masking as profiling_masking
 
@@ -267,3 +278,160 @@ async def test_fake_connector_profile_redacts_pii_in_top_values_and_min_max() ->
     text = repr(profile.columns)
     assert RAW_EMAIL not in text
     assert RAW_NATIONAL_PHONE not in text
+
+
+# Griller round-2 follow-ups (specs/round2-followups.md).
+
+# C1: German numbers usually keep the subscriber number in one long group.
+RAW_DE_MOBILE = "0176 12345678"
+RAW_DE_00_MOBILE = "0049 176 12345678"
+
+
+@pytest.mark.parametrize(
+    "raw", [RAW_DE_MOBILE, RAW_DE_00_MOBILE, "030 12345678", "0176-12345678", "0049 17612345678"]
+)
+@pytest.mark.parametrize("layer", [connector_masking, profiling_masking])
+def test_national_numbers_with_one_long_group_are_masked(raw: str, layer: Any) -> None:
+    masked = layer.mask_row({"NOTES": f"reach me on {raw} today"}, sensitive=set())
+    assert masked["NOTES"] == "reach me on *** today"
+
+
+@pytest.mark.parametrize("kept", ["0800 1234", "05 2026", "01-02-2026", "0 12345678"])
+def test_short_national_shapes_stay_readable(kept: str) -> None:
+    assert redact_pii_text(kept) == kept
+
+
+# C2: a sample can show duplicates exist, never that none do.
+async def test_sampled_profile_does_not_report_zero_duplicate_groups() -> None:
+    budget = Budget(max_rows=1000, max_bytes=1_000_000, max_seconds=60)
+    profile = await _profile(_orders(duplicated=3000, rows=300_000), budget)
+    assert profile.sampled
+    assert profile.duplicate_groups_estimate is None
+
+
+async def test_full_profile_still_reports_exact_duplicate_groups() -> None:
+    profile = await _profile(_orders(duplicated=0))
+    assert not profile.sampled
+    assert profile.duplicate_groups_estimate == 0
+
+
+# C3: the ISO 13616 mod-97 check decides whether an IBAN-shaped token is masked.
+@pytest.mark.parametrize(
+    ("candidate", "valid"),
+    [
+        (RAW_IBAN, True),
+        (RAW_SPACED_IBAN, True),
+        (RAW_LOWER_IBAN, True),
+        ("GB82WEST12345698765432", True),
+        ("NL91ABNA0417164300", True),
+        ("FR1420041010050500013M02606", True),
+        ("DE89370400440532013001", False),
+        ("DE00370400440532013000", False),
+        ("GB82WEST1234569876543", False),
+        ("DE89 3704", False),
+        ("DE89-3704-0044-0532-0130-00", False),
+        ("GB82WEST12345698765432" + "0" * 13, False),
+    ],
+)
+def test_iban_checksum(candidate: str, valid: bool) -> None:
+    assert iban_checksum_ok(candidate) is valid
+
+
+def test_iban_shaped_token_with_a_bad_checksum_stays_readable() -> None:
+    assert redact_pii_text("ref DE89370400440532013001") == "ref DE89370400440532013001"
+    assert redact_pii_text(f"ref {RAW_IBAN}") == "ref ***"
+
+
+ACCOUNTS = AssetRef(
+    connector_id=SNOWFLAKE_RO.connector_id,
+    address=("VANTARA_RAW", "CRM", "ACCOUNTS"),
+    kind=AssetKind.TABLE,
+    platform_type="snowflake",
+)
+
+
+class _ProfileSessionDouble:
+    """Isolated session double for ``profile_dataset``. Never opens a Snowflake connection."""
+
+    def __init__(self) -> None:
+        self.statements: list[str] = []
+
+    def execute(
+        self, sql: str, params: object = None
+    ) -> tuple[tuple[str, ...], list[dict[str, Any]], str | None]:
+        self.statements.append(sql)
+        if "LIMIT" in sql:
+            if '"CONTACT_EMAIL"' in sql:
+                rows = [{"VALUE": RAW_EMAIL, "VALUE_COUNT": 2}]
+            else:
+                rows = [
+                    {"VALUE": f"call {RAW_PHONE}", "VALUE_COUNT": 2},
+                    {"VALUE": f"iban {RAW_IBAN}", "VALUE_COUNT": 1},
+                    {"VALUE": f"desk {RAW_US_PHONE}", "VALUE_COUNT": 1},
+                    {"VALUE": "ENTERPRISE", "VALUE_COUNT": 1},
+                ]
+            return (("VALUE", "VALUE_COUNT"), rows, "qid-top")
+        stats = {
+            "ROW_COUNT": 5,
+            "C0_NULL_COUNT": 0,
+            "C0_DISTINCT_COUNT": 4,
+            "C0_MIN_VALUE": f"a {RAW_EMAIL}",
+            "C0_MAX_VALUE": "z",
+            "C0_MEAN_VALUE": None,
+            "C1_NULL_COUNT": 0,
+            "C1_DISTINCT_COUNT": 1,
+            "C1_MIN_VALUE": RAW_EMAIL,
+            "C1_MAX_VALUE": RAW_EMAIL,
+            "C1_MEAN_VALUE": None,
+        }
+        return (tuple(stats), [stats], "qid-stats")
+
+
+async def test_real_connector_profile_redacts_pii_in_top_values(
+    monkeypatch: pytest.MonkeyPatch,
+) -> None:
+    for name, value in {
+        "SNOWFLAKE_ACCOUNT": "placeholder-account",
+        "SNOWFLAKE_WAREHOUSE_DEV": "AIDE_DEV_WH",
+        "SNOWFLAKE_USER_RO": "placeholder-ro-user",
+        "SNOWFLAKE_PRIVATE_KEY_RO": "placeholder-ro-key",
+    }.items():
+        monkeypatch.setenv(name, value)
+    double = _ProfileSessionDouble()
+
+    async def run_session(*, query_tag: str, timeout_seconds: int, fn: Any) -> Any:
+        return fn(double)
+
+    connector = RealSnowflakeConnector(SNOWFLAKE_RO, run_session=run_session)
+    connector._describe_cache = {}
+    connector._store_describe(
+        DescribeAssetOutput(
+            asset=ACCOUNTS,
+            columns=(
+                ColumnSpec(name="NOTES", data_type="VARCHAR", nullable=True, ordinal=1),
+                ColumnSpec(name="CONTACT_EMAIL", data_type="VARCHAR", nullable=True, ordinal=2),
+            ),
+            primary_key=None,
+            row_count=None,
+            snapshot_id=UUID("6ba7b810-9dad-11d1-80b4-000000000002"),
+        ),
+        include_constraints=False,
+        include_row_count=False,
+    )
+    profile = await connector.profile_dataset(
+        ProfileDatasetInput(asset=ACCOUNTS, budget=WIDE_BUDGET, top_k=5), make_context()
+    )
+    assert any("LIMIT" in sql for sql in double.statements)
+    notes, email = profile.columns
+    text = repr(profile.columns)
+    for raw in (RAW_EMAIL, RAW_PHONE, RAW_IBAN, RAW_US_PHONE):
+        assert raw not in text, raw
+    assert [item.value_masked for item in notes.top_values] == [
+        "call ***",
+        "iban ***",
+        "desk ***",
+        "ENTERPRISE",
+    ]
+    assert [item.count for item in notes.top_values] == [2, 1, 1, 1]
+    assert email.top_values[0].value_masked != RAW_EMAIL
+    assert notes.min == "a ***@example.com"
