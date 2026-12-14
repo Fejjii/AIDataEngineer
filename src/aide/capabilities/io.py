@@ -218,7 +218,8 @@ class ProfileDatasetOutput(FrozenModel):
     sampled: bool
     columns: tuple[ProfileColumn, ...]
     candidate_keys: tuple[CandidateKey, ...]
-    duplicate_groups_estimate: int
+    # None when unknown: a sampled profile can show duplicates exist, never that none do.
+    duplicate_groups_estimate: int | None
     profile_id: UUID
 
 
@@ -719,7 +720,7 @@ class AssetProfileEvidence(FrozenModel):
     candidate_keys: tuple[CandidateKey, ...] = ()
     key_uniqueness: tuple[tuple[str, float], ...] = ()
     composite_key_uniqueness: tuple[tuple[tuple[str, ...], float, bool], ...] = ()
-    duplicate_groups_estimate: int = Field(ge=0, default=0)
+    duplicate_groups_estimate: int | None = Field(ge=0, default=0)
     has_valid_from: bool = False
     has_valid_to: bool = False
     has_updated_at: bool = False

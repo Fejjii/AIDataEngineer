@@ -351,7 +351,8 @@ class FakeSnowflakeConnector:
             sampled=sampled,
             columns=tuple(profile_columns),
             candidate_keys=tuple(candidate_keys),
-            duplicate_groups_estimate=duplicate_groups,
+            # A count taken on a sample is not a count for the table.
+            duplicate_groups_estimate=None if sampled else duplicate_groups,
             profile_id=uuid4(),
         )
         self._profiles[str(output.profile_id)] = output
