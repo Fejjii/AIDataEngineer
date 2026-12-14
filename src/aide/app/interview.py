@@ -441,10 +441,15 @@ async def run_credentialed_live_interview_smoke(
                 "detail": ("governed live Interview path requires a control-plane session factory"),
             }
         )
-    root = work_root or Path(tempfile.mkdtemp(prefix="aide-live-interview-"))
-    _result, passed, detail, meta = await run_governed_live_interview(
-        session_factory, work_root=root
-    )
+    if work_root is None:
+        with tempfile.TemporaryDirectory(prefix="aide-live-interview-") as work_dir:
+            _result, passed, detail, meta = await run_governed_live_interview(
+                session_factory, work_root=Path(work_dir)
+            )
+    else:
+        _result, passed, detail, meta = await run_governed_live_interview(
+            session_factory, work_root=work_root
+        )
     combined = probe.status is LiveSmokeStatus.PASSED and passed
     return probe.model_copy(
         update={
