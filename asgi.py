@@ -12,6 +12,7 @@ from aide.app.benchmarking.service import SyntheticInterviewDemoService
 from aide.app.console.service import OperatorConsoleService
 from aide.app.runtime import DatabaseReadiness, build_offline_stack, session_factory_from_url
 from aide.app.sessions import LocalSessionService
+from aide.app.text2sql import Text2SqlService
 
 
 def _database_url() -> str:
@@ -56,6 +57,7 @@ def create_production_app() -> FastAPI:
         legacy_anonymous_routes=env_flag_enabled(os.environ.get("AIDE_LEGACY_ANONYMOUS_ROUTES")),
         console=console,
         secure_session_cookie=env_flag_enabled(os.environ.get("AIDE_SESSION_COOKIE_SECURE")),
+        text2sql=Text2SqlService(),
     )
 
 

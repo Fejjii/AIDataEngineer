@@ -9,14 +9,16 @@ from pathlib import Path
 from urllib.parse import parse_qs
 from uuid import UUID
 
-from fastapi import FastAPI, Request
+from fastapi import FastAPI, Header, HTTPException, Request
 from fastapi.responses import HTMLResponse, RedirectResponse, Response
 from jinja2 import Environment, FileSystemLoader, select_autoescape
+from pydantic import BaseModel, ConfigDict, Field
 
-from aide.api.console_ports import ConsoleExport, ConsolePort, ConsoleSession
+from aide.api.console_ports import ConsoleExport, ConsolePort, ConsoleSession, Text2SqlPort
 from aide.app.benchmarking.errors import DemoBusyError
 from aide.auth.csrf import CsrfValidationError
 from aide.auth.session import (
+    CSRF_HEADER,
     SESSION_COOKIE,
     SessionExpiredError,
     SessionInvalidError,
@@ -40,10 +42,20 @@ from aide.domain.repair import (
 _TEMPLATES = Path(__file__).resolve().parent / "templates"
 _LOGIN_COOKIE = "aide_login_nonce"
 _MAX_FORM_BYTES = 4096
+_MAX_QUESTION_BYTES = 4096
+_TEXT2SQL_OFF = "The question box is not configured on this server."
 _CSP = (
     "default-src 'self'; script-src 'none'; object-src 'none'; "
     "base-uri 'none'; frame-ancestors 'none'; style-src 'unsafe-inline'"
 )
+
+
+class AskRequest(BaseModel):
+    """A plain-English question. The box never accepts client SQL."""
+
+    model_config = ConfigDict(extra="forbid")
+
+    question: str = Field(min_length=1, max_length=_MAX_QUESTION_BYTES)
 
 
 def register_operator_console(
@@ -52,6 +64,7 @@ def register_operator_console(
     sessions: ConsoleSession,
     console: ConsolePort,
     secure_cookie: bool,
+    text2sql: Text2SqlPort | None = None,
 ) -> None:
     environment = Environment(
         loader=FileSystemLoader(_TEMPLATES),
@@ -82,6 +95,26 @@ def register_operator_console(
             max_age=600,
         )
         return response
+
+    def ask_page(
+        port: Text2SqlPort,
+        csrf: str,
+        question: str,
+        *,
+        result: object = None,
+        error: str = "",
+        status_code: int = 200,
+    ) -> HTMLResponse:
+        return render(
+            "ask.html",
+            status_code=status_code,
+            csrf_token=csrf,
+            question=question,
+            result=result,
+            error=error,
+            llm_label=port.llm_label,
+            max_chars=port.max_question_chars,
+        )
 
     @app.get("/console/login")
     async def login_form(request: Request) -> Response:
@@ -193,6 +226,60 @@ def register_operator_console(
         _secure_headers(response)
         return response
 
+    @app.get("/console/ask")
+    async def ask_form(request: Request) -> Response:
+        context = await _optional_operator(sessions, request)
+        if context is None:
+            return _redirect("/console/login")
+        if text2sql is None:
+            return render("denied.html", status_code=503, detail=_TEXT2SQL_OFF)
+        csrf = await sessions.csrf_token_for(request.cookies.get(SESSION_COOKIE))
+        return ask_page(text2sql, csrf, "")
+
+    @app.post("/console/ask")
+    async def ask_submit(request: Request) -> Response:
+        try:
+            await _mutate(sessions, request, denied="Sign in to ask a question.")
+        except _AuthDenied as exc:
+            return render("denied.html", status_code=exc.status_code, detail=exc.detail)
+        if text2sql is None:
+            return render("denied.html", status_code=503, detail=_TEXT2SQL_OFF)
+        form = await _form_fields(request)
+        question = form.get("question", "")
+        csrf = await sessions.csrf_token_for(request.cookies.get(SESSION_COOKIE))
+        try:
+            result = await text2sql.ask(question)
+        except ValueError as exc:
+            limit = text2sql.max_question_chars
+            return ask_page(text2sql, csrf, question[:limit], error=str(exc), status_code=400)
+        return ask_page(text2sql, csrf, result.question or "", result=result)
+
+    @app.post("/v1/text2sql")
+    async def ask_api(
+        request: Request,
+        body: AskRequest,
+        x_csrf_token: str | None = Header(default=None, alias=CSRF_HEADER),
+    ) -> dict[str, object]:
+        try:
+            context = await sessions.authenticate(
+                request.cookies.get(SESSION_COOKIE),
+                csrf_token=x_csrf_token,
+                method="POST",
+            )
+        except (SessionMissingError, SessionInvalidError, SessionExpiredError) as exc:
+            raise HTTPException(status_code=401, detail="unauthenticated") from exc
+        except CsrfValidationError as exc:
+            raise HTTPException(status_code=403, detail="invalid csrf") from exc
+        if Role.OPERATOR not in context.principal.roles:
+            raise HTTPException(status_code=403, detail="operator session required")
+        if text2sql is None:
+            raise HTTPException(status_code=503, detail=_TEXT2SQL_OFF)
+        try:
+            result = await text2sql.ask(body.question)
+        except ValueError as exc:
+            raise HTTPException(status_code=400, detail=str(exc)) from exc
+        return result.model_dump(mode="json")
+
 
 class _AuthDenied(Exception):
     def __init__(self, status_code: int, detail: str) -> None:
@@ -211,7 +298,12 @@ async def _optional_operator(sessions: ConsoleSession, request: Request) -> _Act
     return _Actor(context.principal.principal_id)
 
 
-async def _mutate(sessions: ConsoleSession, request: Request) -> _Actor:
+async def _mutate(
+    sessions: ConsoleSession,
+    request: Request,
+    *,
+    denied: str = "Sign in to run the scenario.",
+) -> _Actor:
     form = await _form_fields(request)
     try:
         context = await sessions.authenticate(
@@ -220,7 +312,7 @@ async def _mutate(sessions: ConsoleSession, request: Request) -> _Actor:
             method="POST",
         )
     except SessionMissingError as exc:
-        raise _AuthDenied(401, "Sign in to run the scenario.") from exc
+        raise _AuthDenied(401, denied) from exc
     except (SessionInvalidError, SessionExpiredError) as exc:
         raise _AuthDenied(401, "The session is not valid.") from exc
     except CsrfValidationError as exc:
