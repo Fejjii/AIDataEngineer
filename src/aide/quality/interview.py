@@ -141,9 +141,9 @@ def evaluate_interview_quality(
         detail=lambda value: f"duplicate_rows={value}",
     )
     source_lines = _relation(schema, "stg_billing__invoice_lines", quoted=quoted_identifiers)
-    source_invoices = _relation(schema, "stg_billing__invoices", quoted=quoted_identifiers)
-    # Expected side uses a semi-join, never an inner join, so duplicated invoice
-    # headers cannot multiply it the same way they multiply fct_invoice_line.
+    # Expected side reads every source line with no join: duplicated invoice headers
+    # cannot multiply it, and a line whose invoice header is missing (dropped by the
+    # mart's inner join) makes the totals differ instead of dropping out of both sides.
     _check_scalar(
         execute,
         checks,
@@ -152,9 +152,7 @@ def evaluate_interview_quality(
             "SELECT CASE WHEN abs("
             f"(SELECT coalesce(sum(invoiced_amount), 0) FROM {mart}) - "
             "(SELECT coalesce(sum(cast(source_lines.amount AS decimal(18, 2))), 0) "
-            f"FROM {source_lines} source_lines WHERE EXISTS ("
-            f"SELECT 1 FROM {source_invoices} source_invoices "
-            "WHERE source_invoices.invoice_id = source_lines.invoice_id))"
+            f"FROM {source_lines} source_lines)"
             ") > 0.01 THEN 1 ELSE 0 END"
         ),
         passed_when=lambda value: value == 0,
@@ -324,10 +322,15 @@ def evaluate_interview_quality(
         execute,
         checks,
         check_id="refunds_within_payment",
+        # Refunds are summed per payment, so partial refunds that each fit but together
+        # exceed the payment fail too.
         sql=(
-            f"SELECT COUNT(*) FROM {staged_refunds} refunds "
-            f"INNER JOIN {staged_payments} payments ON refunds.payment_id = payments.payment_id "
-            "WHERE refunds.amount > payments.amount"
+            "SELECT COUNT(*) FROM ("
+            "SELECT refunds.payment_id, sum(refunds.amount) AS refunded "
+            f"FROM {staged_refunds} refunds GROUP BY refunds.payment_id"
+            f") refunds INNER JOIN {staged_payments} payments "
+            "ON refunds.payment_id = payments.payment_id "
+            "WHERE refunds.refunded > payments.amount"
         ),
         passed_when=lambda value: value == 0,
         detail=lambda value: f"refunds_over_payment={value}",
