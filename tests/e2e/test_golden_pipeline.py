@@ -339,7 +339,6 @@ async def test_planted_header_only_source_executes(
     assert len(run.mart()) == planted["mart_rows_after_fix"]
 
 
-@pytest.mark.xfail(strict=True, reason="F-M5: per-file fixture hashes are never verified")
 async def test_tampered_source_file_is_rejected(
     session_factory: async_sessionmaker[AsyncSession],
     tmp_path: Path,

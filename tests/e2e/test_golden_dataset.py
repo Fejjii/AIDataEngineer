@@ -201,11 +201,6 @@ async def test_product_masks_named_pii_columns_in_the_feed() -> None:
 
 
 @pytest.mark.asyncio
-@pytest.mark.xfail(
-    strict=True,
-    reason="E2E-1 (new, no fix PR): connector profile_dataset returns raw min/max "
-    "for a name-sensitive column; only the profiling engine strips them",
-)
 async def test_connector_profile_hides_named_pii_in_min_and_max() -> None:
     warehouse, _ = warehouse_with_feed("csv")
     profile = await warehouse.profile_dataset(
@@ -217,7 +212,6 @@ async def test_connector_profile_hides_named_pii_in_min_and_max() -> None:
 
 
 @pytest.mark.asyncio
-@pytest.mark.xfail(strict=True, reason="F-L7: PII inside free-text columns is not masked")
 async def test_product_masks_pii_inside_free_text_profile_values() -> None:
     warehouse, _ = warehouse_with_feed("csv")
     profile = await warehouse.profile_dataset(
@@ -229,7 +223,6 @@ async def test_product_masks_pii_inside_free_text_profile_values() -> None:
 
 
 @pytest.mark.asyncio
-@pytest.mark.xfail(strict=True, reason="F-L7: PII inside free-text columns is not masked")
 async def test_product_masks_pii_inside_free_text_sample_rows() -> None:
     warehouse, _ = warehouse_with_feed("csv")
     sample = await warehouse.sample_dataset(
@@ -241,7 +234,6 @@ async def test_product_masks_pii_inside_free_text_sample_rows() -> None:
 
 
 @pytest.mark.asyncio
-@pytest.mark.xfail(strict=True, reason="F-L6: a 99.5%-unique column is reported as a key")
 async def test_near_unique_column_is_not_a_candidate_key() -> None:
     """200 ids where id 1 appears twice: 199 distinct / 200 rows = 0.995 uniqueness."""
     warehouse = FakeSnowflakeConnector(FAKE_SNOWFLAKE_RO)

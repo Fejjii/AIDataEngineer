@@ -114,7 +114,7 @@ delivery), except P6, which changes a file after pinning.
 | P3 | payment 5 `AMOUNT` = −75.50 | F-M2 (**fixed by #52**) | PASS; paid 404.50 (−151.00) | a gate fails |
 | P4 | invoice 104 `TOTAL_AMOUNT` = `abc` (type drift) | F-M3 (**fixed by #53**) | raw DuckDB `ConversionException` | classified `SOURCE_DATA_INVALID`, value not echoed |
 | P5 | `refunds.csv` header only (legitimately empty) | F-M4 (**fixed by #53**) | `EXECUTE_FAILED` | runs; 9 mart rows; invoiced 665.50, paid 555.50, refunded 0.00 |
-| P6 | line 1001 `200.00` → `900.00` after pinning | F-M5 | loads silently | classified `SOURCE_DATA_INVALID` |
+| P6 | line 1001 `200.00` → `900.00` after pinning | F-M5 (**fixed by #54**) | loads silently | classified `SOURCE_DATA_INVALID` |
 | P7 | off-scope business request | F-H2 (**fixed by #51**) | Verifier PASS | blocked, no generated models |
 
 Contact PII (emails, phones) must never reach PostgreSQL in clear text, and
@@ -143,15 +143,16 @@ Typed profile, hand-computed (ratios over 8 rows):
 Type-cast failures: `TOTAL_AMOUNT` 1, `ISSUE_DATE` 1. No candidate key (best is
 0.875). Expected masking: `BILLING_EMAIL` masked by name; `+1-555-0199` and
 `cy.placeholder@example.org` inside `NOTES` must not appear in profiles or samples
-(F-L7). A separate 200-row table with one repeated id (0.995 unique) must not be
-reported as a key and must report one duplicate group (F-L6).
+(F-L7, **fixed by #59**). A separate 200-row table with one repeated id (0.995 unique)
+must not be reported as a key and must report one duplicate group (F-L6, **fixed by #59**).
 
 ## Findings this suite records that are not in the audit
 
 * **E2E-1:** the connector-level `profile_dataset` returns raw `min`/`max` for a
   name-sensitive column (`BILLING_EMAIL` min = a raw email). The profiling engine's
   `mask_profile_columns` strips them, so the pipeline's persisted profiles are clean;
-  any other caller of the capability gets raw PII. No fix PR yet.
+  any other caller of the capability got raw PII. **Fixed by #59**: the connectors now
+  mask a sensitive column's min/max whole (`mask_profile_bound`).
 * **E2E-2:** the recorded ModelDesign declares the mart grain as
   `customer_sk, date_day`, but the generated mart and the `mart_grain_unique`
   quality check use `customer_sk, date_day, currency`. No fix PR yet.
