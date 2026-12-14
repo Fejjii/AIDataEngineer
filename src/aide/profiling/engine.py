@@ -302,7 +302,9 @@ class ProfilingEngine:
         candidate_keys = _advertised_candidate_keys(
             profiled.candidate_keys, extra_keys, key_evidence
         )
-        duplicate_groups = max(profiled.duplicate_groups_estimate, extra_groups)
+        duplicate_groups = _combined_duplicate_groups(
+            profiled.duplicate_groups_estimate, extra_groups
+        )
         artifact = DatasetProfileArtifact(
             fixture_version=self._fixture_version,
             asset=asset,
@@ -600,6 +602,17 @@ def _merge_candidate_keys(
     for item in extra:
         seen[item.columns] = item
     return tuple(sorted(seen.values(), key=lambda item: item.columns))
+
+
+def _combined_duplicate_groups(profiled: int | None, full_table: int) -> int | None:
+    """Connector estimate combined with the exact full-table duplicate queries.
+
+    ``profiled`` is None when the connector profiled a sample; the full-table count then
+    stands on its own when it found duplicates, and the total stays unknown otherwise.
+    """
+    if profiled is None:
+        return full_table if full_table > 0 else None
+    return max(profiled, full_table)
 
 
 def _advertised_candidate_keys(

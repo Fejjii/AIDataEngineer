@@ -7,6 +7,7 @@ a message that names the file, column and row only. Cell values are never echoed
 from __future__ import annotations
 
 import csv
+import math
 import re
 from collections.abc import Callable, Sequence
 from datetime import date, datetime
@@ -64,10 +65,31 @@ def _parse_timestamp(value: str) -> object:
     return datetime.fromisoformat(value.strip())
 
 
+# Plain ASCII literals only. Python's int() and float() also accept 1_000, and float()
+# accepts nan, inf and Infinity and turns 1e400 into inf; none of them is a source number.
+_INTEGER_RE = re.compile(r"[+-]?[0-9]+")
+_DOUBLE_RE = re.compile(r"[+-]?(?:[0-9]+(?:\.[0-9]*)?|\.[0-9]+)(?:[eE][+-]?[0-9]+)?")
+
+
+def _parse_integer(value: str) -> object:
+    if not _INTEGER_RE.fullmatch(value.strip()):
+        raise ValueError("not a plain integer")
+    return int(value)
+
+
+def _parse_double(value: str) -> object:
+    if not _DOUBLE_RE.fullmatch(value.strip()):
+        raise ValueError("not a plain decimal number")
+    parsed = float(value)
+    if not math.isfinite(parsed):
+        raise ValueError("not a finite number")
+    return parsed
+
+
 _PARSERS: dict[str, Callable[[str], object]] = {
-    "DOUBLE": float,
-    "INTEGER": int,
-    "BIGINT": int,
+    "DOUBLE": _parse_double,
+    "INTEGER": _parse_integer,
+    "BIGINT": _parse_integer,
     "BOOLEAN": _parse_boolean,
     "DATE": _parse_date,
     "TIMESTAMP": _parse_timestamp,

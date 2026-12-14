@@ -59,7 +59,8 @@ class DatasetProfileArtifact(FrozenModel):
     candidate_keys: tuple[CandidateKey, ...]
     key_evidence: tuple[KeyEvidence, ...]
     duplicate_evidence: tuple[DuplicateEvidence, ...]
-    duplicate_groups_estimate: int = Field(ge=0)
+    # None when the connector profile was sampled and no full-table query found duplicates.
+    duplicate_groups_estimate: int | None = Field(ge=0)
     masking: MaskingState
     numeric_ranges: tuple[NumericRange, ...] = ()
     column_types: tuple[tuple[str, str], ...] = ()

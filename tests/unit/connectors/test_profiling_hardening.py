@@ -296,9 +296,16 @@ def test_national_numbers_with_one_long_group_are_masked(raw: str, layer: Any) -
     assert masked["NOTES"] == "reach me on *** today"
 
 
-@pytest.mark.parametrize("kept", ["0800 1234", "05 2026", "01-02-2026", "0 12345678"])
+@pytest.mark.parametrize(
+    "kept", ["0800 1234", "05 2026", "01-02-2026", "0 12345678", "05-06-2026 10:00"]
+)
 def test_short_national_shapes_stay_readable(kept: str) -> None:
     assert redact_pii_text(kept) == kept
+
+
+def test_phone_before_a_colon_is_masked_but_a_time_is_not_glued_on() -> None:
+    assert redact_pii_text(f"call {RAW_NATIONAL_PHONE}: ok") == "call ***: ok"
+    assert redact_pii_text(f"call {RAW_DE_MOBILE}.") == "call ***."
 
 
 # C2: a sample can show duplicates exist, never that none do.

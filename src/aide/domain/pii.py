@@ -37,13 +37,15 @@ _IBAN_IN_TEXT_RE = re.compile(
 _PHONE_IN_TEXT_RES = (
     # International: +44 20 7946 0958, +1 (555) 010-4477.
     re.compile(r"(?<![\w+])\+\d{1,3}(?:[ -]?\(?\d{1,4}\)?){2,5}(?!\w)"),
-    # International with a 00 prefix, separated groups: 0044 20 7946 0958.
-    re.compile(r"(?<![\w+-])00\d{1,3}(?:[ -]\(?\d{1,4}\)?){2,5}(?![\w-])"),
+    # International with a 00 prefix, separated groups: 0044 20 7946 0958,
+    # 0049 176 12345678, 0049 17612345678.
+    re.compile(r"(?<![\w+-])00\d{1,3}(?:[ -]\(?\d{1,12}\)?){1,5}(?![\w-])"),
     # North American: (555) 010-4477, 555-010-4477, 555.010.4477.
     re.compile(r"(?<![\w-])(?:\(\d{3}\) ?|\d{3}[ .-])\d{3}[ .-]\d{4}(?![\w-])"),
-    # National with a trunk 0: 020 7946 0958, 030-1234-5678 (at least 9 digits, so a
-    # dd-mm-yyyy date never matches).
-    re.compile(r"(?<![\w-])\(?0\d{1,4}\)?(?:[ -]\d{2,4}){2,4}(?![\w-])"),
+    # National with a trunk 0: 020 7946 0958, 030-1234-5678, and German numbers that keep
+    # the subscriber number in one group, 0176 12345678 (at least 9 digits, so a
+    # dd-mm-yyyy date never matches, and a time after it, 05-06-2026 10:00, is not glued on).
+    re.compile(r"(?<![\w-])\(?0\d{1,4}\)?(?:[ -]\d{2,8}){1,4}(?![\w-]|:\d)"),
 )
 _MIN_NATIONAL_PHONE_DIGITS = 9
 
