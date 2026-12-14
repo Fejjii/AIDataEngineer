@@ -96,7 +96,8 @@ docker compose exec postgres pg_isready -U "$POSTGRES_USER" -d "$POSTGRES_DB"
 ## PostgreSQL compatibility
 
 Offline Compose and GitHub Actions are validated on PostgreSQL 16 (`postgres:16`).
-The Railway Data Pilot AI Demo database is live-validated on PostgreSQL 18.6.
+The Railway Data Pilot AI Demo database was live-validated on PostgreSQL 18.6 in
+September 2026 (`docs/evaluation/LIVE_ACCEPTANCE_001.md`). That hosted demo is offline now.
 The supported control-plane requirement is PostgreSQL 16 or newer.
 
 The application does not assert `server_version`. Persistence uses JSONB, UUID,
