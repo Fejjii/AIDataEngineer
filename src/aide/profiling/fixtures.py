@@ -6,6 +6,7 @@ from pathlib import Path
 from typing import Any
 
 from synthetic.vantara.config import PACKAGE_ROOT
+from synthetic.vantara.integrity import verify_pinned_csv
 from synthetic.vantara.schema import (
     SNOWFLAKE_DATABASE,
     TABLES,
@@ -195,6 +196,7 @@ def install_vantara_tables(conn: Any, version: str) -> None:
         columns = columns_for(address, version)
         col_sql = ", ".join(f'"{col.name}" {duckdb_type(col)}' for col in columns)
         source = csv_path(address, version)
+        verify_pinned_csv(source, version, manifest_path=TINY_FIXTURE_ROOT / "manifest.json")
         validate_source_csv(source, columns)
         conn.execute(f'DROP TABLE IF EXISTS "{ident}"')
         conn.execute(f'CREATE TABLE "{ident}" ({col_sql})')
