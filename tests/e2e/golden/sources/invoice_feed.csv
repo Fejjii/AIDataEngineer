@@ -1,0 +1,9 @@
+INVOICE_ID,CUSTOMER_ID,CURRENCY,ISSUE_DATE,TOTAL_AMOUNT,BILLING_EMAIL,NOTES
+201,1,EUR,2026-06-01,120.00,ada.example@acme.example,Net 30
+202,2,USD,2026-06-02,80.00,bo.sample@borealis.example,
+203,3,GBP,2026-06-03,,ops@cobalt.example,Amount pending
+204,1,€,2026-06-04,abc,ada.example@acme.example,Manual entry
+205,2,USD,2026-06-05,45.50,bo.sample@borealis.example,Call +1-555-0199 about this invoice
+206,3,GBP,2026-06-06,60.00,,Contact cy.placeholder@example.org
+201,1,EUR,2026-06-01,120.00,ada.example@acme.example,Net 30
+207,1,EUR,not-a-date,10.00,ada.example@acme.example,Backfill

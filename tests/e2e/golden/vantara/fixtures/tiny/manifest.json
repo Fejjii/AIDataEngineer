@@ -1,0 +1,53 @@
+{
+  "file_hashes": {
+    "csv": {
+      "v1": {
+        "billing/customers.csv": "f0ffe61a28093f54fa60ec0608754ce249268e53e363def2801c937710751d93",
+        "billing/invoice_lines.csv": "f4491a400b090f4c992296394a33dfabfb01acbf6f61afd6c50895ea6beb473e",
+        "billing/invoices.csv": "e347ebe028ea93f91edf3f264cbbbfcee08d78eec892bfc55187803bbc4fa3b7",
+        "billing/subscriptions.csv": "f21c148d5c39d8b4518ab6d3b17a332298faa624c107f09b2c14d346cdc7ad69",
+        "crm/account_crosswalk.csv": "f4610be42a8e8b3879a59f07d70ae5ed081a58181f00cdfb0d0d74da794a7ac2",
+        "crm/accounts.csv": "e2cf6674f9234eb8b54f186daddb3b70f15d29503265dcd2b0a92db8b0f9358d",
+        "crm/contacts.csv": "2ab7438007425b7f97bbdffc7eca55a609bc569c3de49dcf1ca4b2874dbce846",
+        "crm/opportunities.csv": "97849c1c7224eb9261e4101598ad4e0d73ddef9ebb5856a51d17b00c64428613",
+        "payments/payments.csv": "b2ff73ba4588ac6cb3e43caeacf65d25a009c3c799b164e0644576337c52e203",
+        "payments/refunds.csv": "a53ad89ef1abdf17a9f8860ff217d47c5227296673182cc132544f539b907d4f",
+        "product/plans.csv": "7e645034d2e0ae89bde866075d31a0466aa2e6f40a267ec2118a94c911585aa5",
+        "support/tickets.csv": "80051acf42c6445a6295a0cfe6f96da20e759c37d41771a4d7381e21ef684acc"
+      },
+      "v2": {
+        "billing/customers.csv": "f0ffe61a28093f54fa60ec0608754ce249268e53e363def2801c937710751d93",
+        "billing/invoice_lines.csv": "f4491a400b090f4c992296394a33dfabfb01acbf6f61afd6c50895ea6beb473e",
+        "billing/invoices.csv": "c983e159a9bf798a9c54a2f3f31884da210e4eeff910af7e11d7e3b9a1a75c5a",
+        "billing/subscriptions.csv": "f21c148d5c39d8b4518ab6d3b17a332298faa624c107f09b2c14d346cdc7ad69",
+        "crm/account_crosswalk.csv": "f4610be42a8e8b3879a59f07d70ae5ed081a58181f00cdfb0d0d74da794a7ac2",
+        "crm/accounts.csv": "e2cf6674f9234eb8b54f186daddb3b70f15d29503265dcd2b0a92db8b0f9358d",
+        "crm/contacts.csv": "2ab7438007425b7f97bbdffc7eca55a609bc569c3de49dcf1ca4b2874dbce846",
+        "crm/opportunities.csv": "97849c1c7224eb9261e4101598ad4e0d73ddef9ebb5856a51d17b00c64428613",
+        "payments/payments.csv": "b2ff73ba4588ac6cb3e43caeacf65d25a009c3c799b164e0644576337c52e203",
+        "payments/refunds.csv": "a53ad89ef1abdf17a9f8860ff217d47c5227296673182cc132544f539b907d4f",
+        "product/plans.csv": "7e645034d2e0ae89bde866075d31a0466aa2e6f40a267ec2118a94c911585aa5",
+        "support/tickets.csv": "80051acf42c6445a6295a0cfe6f96da20e759c37d41771a4d7381e21ef684acc"
+      }
+    }
+  },
+  "profile": "golden",
+  "schema_drift": {
+    "v1_status_column": "INVOICE_STATUS",
+    "v2_status_column": "STATUS"
+  },
+  "table_row_counts": {
+    "billing.customers": 3,
+    "billing.invoice_lines": 8,
+    "billing.invoices": 5,
+    "billing.subscriptions": 3,
+    "crm.account_crosswalk": 2,
+    "crm.accounts": 4,
+    "crm.contacts": 3,
+    "crm.opportunities": 2,
+    "payments.payments": 6,
+    "payments.refunds": 2,
+    "product.plans": 3,
+    "support.tickets": 2
+  }
+}
