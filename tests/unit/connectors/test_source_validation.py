@@ -176,11 +176,17 @@ def set_cell(tiny: Path, relative: str, column: str, value: str) -> str:
 )
 @pytest.mark.parametrize("loader", ["install", "dev_load"])
 def test_compact_dates_fail_validation_without_echoing_the_line(
-    redirected: Path, relative: str, column: str, value: str, loader: str
+    redirected: Path,
+    relative: str,
+    column: str,
+    value: str,
+    loader: str,
+    monkeypatch: pytest.MonkeyPatch,
 ) -> None:
     # Griller round 1 on #53: Python accepts 20250326 as an ISO date, DuckDB then fails
     # the COPY with a raw error that echoes the CSV line.
     row_text = set_cell(redirected, relative, column, value)
+    repin_fixture_tree(redirected, monkeypatch)
     table = "INVOICE_LINES" if relative.startswith("billing") else "PAYMENTS"
     schema = "BILLING" if relative.startswith("billing") else "PAYMENTS"
     with pytest.raises(SourceDataInvalidError) as caught:
