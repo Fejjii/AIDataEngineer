@@ -7,6 +7,7 @@ from pathlib import Path
 
 import pytest
 from sqlalchemy.ext.asyncio import AsyncSession, async_sessionmaker
+from tests.fixture_pinning import repin_fixture_tree
 from tests.unit.quality.test_money_contracts import (
     TINY,
     negative_payment_amounts,
@@ -36,6 +37,7 @@ async def test_bad_money_amounts_do_not_reach_verifier_pass(
     monkeypatch.setattr(manifest, "PACKAGE_ROOT", package)
     monkeypatch.setattr(manifest, "TINY_MANIFEST_PATH", tiny / "manifest.json")
     monkeypatch.setattr(dbt_fake, "tiny_fixture_csv_root", lambda: tiny / "v1" / "csv")
+    repin_fixture_tree(tiny, monkeypatch)
 
     result = await run_interview_once(session_factory, tmp_path / "work")
 

@@ -8,7 +8,7 @@ from collections.abc import Iterable
 
 import sqlglot
 from sqlglot import exp
-from sqlglot.errors import ParseError
+from sqlglot.errors import SqlglotError
 
 from aide.domain.repair import ACCEPTED_ARTIFACT_PATH, ParsedArtifactDiff
 from aide.generation.validate import strip_jinja_for_parse
@@ -94,6 +94,9 @@ def parsed_diff(
     expected = ((from_column.upper(), to_column.upper()),)
     expected_canonical = _ast_column_rewrite(original_sql, from_column, to_column)
     other_sql_changed = _canonical(patched_sql) != expected_canonical
+    # Fail closed: without both ASTs the join, filter, grain and column checks prove nothing.
+    if _parse(original_sql) is None or _parse(patched_sql) is None:
+        other_sql_changed = True
     if JINJA_RE.findall(original_sql) != JINJA_RE.findall(patched_sql):
         other_sql_changed = True
     if replacements != expected:
@@ -259,9 +262,10 @@ def _tests_weakened(original: str, patched: str) -> bool:
 
 
 def _parse(sql: str) -> exp.Expression | None:
+    """The parsed SQL, or ``None`` on any sqlglot tokenizer or parser error."""
     try:
         return sqlglot.parse_one(strip_jinja_for_parse(sql), dialect="duckdb")
-    except ParseError:
+    except SqlglotError:
         return None
 
 
